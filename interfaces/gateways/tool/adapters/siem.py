@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
-
+from cys_core.infrastructure.http_client import request_json
 from bootstrap.settings import get_settings
 
 
@@ -38,10 +37,11 @@ def _mock_search(*, query: str, time_range: str, limit: int) -> dict[str, Any]:
 def _http_search(*, query: str, time_range: str, limit: int, base_url: str) -> dict[str, Any]:
     capped = max(1, min(limit, 100))
     url = f"{base_url.rstrip('/')}/search"
-    response = httpx.get(
+    response = request_json(
+        "GET",
         url,
-        params={"q": query, "time_range": time_range, "limit": capped, "readonly": "true"},
         timeout=10.0,
+        params={"q": query, "time_range": time_range, "limit": capped, "readonly": "true"},
     )
     response.raise_for_status()
     data = response.json()
