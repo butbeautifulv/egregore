@@ -496,12 +496,14 @@ class Container:
         from bootstrap.agent_definitions_loader import get_default_agent_definitions_loader
         from bootstrap.otel_wiring import wire_otel
         from cys_core.application.ports.persistence_provider import configure_persistence_providers
+        from cys_core.application.ports.profile_policy_provider import configure_profile_policy_provider
         from cys_core.application.ports.trace_callbacks import configure_trace_callbacks
         from cys_core.observability.langfuse_client import configure_trace_backend_factory
         from cys_core.registry.agents import configure_agent_definitions_loader
 
         wire_otel()
         configure_persistence_providers(self.get_persistence_context, self.get_async_persistence_context)
+        configure_profile_policy_provider(self.get_profile_policy_port)
 
         def _trace_callbacks():
             handler = self.get_trace_backend().get_callback_handler()

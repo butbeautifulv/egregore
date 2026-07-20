@@ -144,8 +144,11 @@ def _reset_container_and_memory_catalog(monkeypatch: pytest.MonkeyPatch) -> None
     from bootstrap.settings import get_settings, settings
     from cys_core.application.runtime_config import configure_from_settings
 
+    from cys_core.application.ports.profile_policy_provider import configure_profile_policy_provider
+
     monkeypatch.setenv("AUTH_ENABLED", "0")
     monkeypatch.setenv("USE_MEMORY_FALLBACK", "true")
+    configure_profile_policy_provider(lambda: container_mod.get_container().get_profile_policy_port())
     # agents/ is a sibling of contracts/worker/api under backend/, not inside
     # any one service's own directory — settings.agents_root defaults to the
     # relative string "agents", which only resolved correctly against CWD

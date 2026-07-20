@@ -11,11 +11,21 @@ def request(name: str, *, args: dict | None = None, call_id: str = "call-1"):
     return SimpleNamespace(tool_call={"name": name, "args": args or {}, "id": call_id})
 
 
+def fake_policy_port():
+    from cys_core.domain.catalog.models import ProfilePolicyPayload
+
+    payload = ProfilePolicyPayload()
+    return SimpleNamespace(
+        get_policy=lambda _profile_id: payload,
+        get_hitl_threshold=lambda _profile_id: payload.hitl_auto_approve_threshold,
+    )
+
+
 @pytest.mark.unit
 def test_security_middleware_paths_and_hitl_builder(monkeypatch):
     import cys_core.middleware.security_middleware as security_middleware
 
-    middleware = security_middleware.SecurityMiddleware("agent-a", "session-a")
+    middleware = security_middleware.SecurityMiddleware("agent-a", "session-a", policy_port=fake_policy_port())
     middleware.rate_limiter = SimpleNamespace(check=MagicMock())
     middleware.monitor = SimpleNamespace(log_security_event=MagicMock(), log_tool_call=MagicMock())
     middleware.stage = "dev"
@@ -72,6 +82,7 @@ def test_security_middleware_interrupts_in_prod(monkeypatch):
     middleware = security_middleware.SecurityMiddleware(
         "redteam",
         "worker:redteam:job-1",
+        policy_port=fake_policy_port(),
     )
     middleware.rate_limiter = SimpleNamespace(check=MagicMock())
     middleware.monitor = SimpleNamespace(log_security_event=MagicMock(), log_tool_call=MagicMock())
@@ -101,7 +112,7 @@ def test_security_middleware_interrupts_in_prod(monkeypatch):
 async def test_security_middleware_async_paths(monkeypatch):
     import cys_core.middleware.security_middleware as security_middleware
 
-    middleware = security_middleware.SecurityMiddleware("agent-a", "session-a")
+    middleware = security_middleware.SecurityMiddleware("agent-a", "session-a", policy_port=fake_policy_port())
 
     class FakeRateLimiter:
         def __init__(self):

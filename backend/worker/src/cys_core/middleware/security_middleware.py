@@ -223,6 +223,6 @@ class SecurityMiddleware(AgentMiddleware):
 
 
 def _default_policy_port() -> ProfilePolicyPort:
-    from bootstrap.container import get_container
+    from cys_core.application.ports.profile_policy_provider import get_profile_policy_provider
 
-    return get_container().get_profile_policy_port()
+    return get_profile_policy_provider()
