@@ -50,11 +50,14 @@ spec:
       {{- end }}
       containers:
         - name: worker
-          image: {{ include "egregore.image" . | quote }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          image: {{ include "egregore.agentRuntimeImage" . | quote }}
+          imagePullPolicy: {{ .Values.agentRuntime.image.pullPolicy }}
           {{- include "egregore.containerSecurityContext" . | nindent 10 }}
+          workingDir: /app/agent-runtime
           command:
-            - /app/.venv/bin/egregore
+            - uv
+            - run
+            - egregore
             - worker
             - --daemon
             - --idle-timeout
