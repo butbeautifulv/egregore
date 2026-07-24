@@ -36,3 +36,13 @@ def test_config_computed_fields(monkeypatch):
     assert defaults.worker_idle_timeout == 0.0
     assert defaults.worker_replicas == 2
     assert defaults.llm_request_timeout == 120.0
+
+
+@pytest.mark.unit
+def test_tool_hitl_mode_defaults_to_enforce(monkeypatch):
+    """MSP §86: product default is enforce; escape via TOOL_HITL_MODE=shadow."""
+    from bootstrap.settings import Settings
+
+    monkeypatch.delenv("TOOL_HITL_MODE", raising=False)
+    settings = Settings(DEEPSEEK_API_KEY="", OPENAI_API_KEY="", REDIS_PASSWORD="")
+    assert settings.tool_hitl_mode == "enforce"
