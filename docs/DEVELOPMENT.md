@@ -176,20 +176,22 @@ After `ingest`, `cys_events_ingested_total` should increase. Grafana: http://loc
 
 ### 6. HITL approval in chat (dispatcher split stack)
 
-HITL defaults to `shadow` — approvals only appear when enforcement is on.
-`TOOL_HITL_MODE=enforce` belongs on the **tool-gateway process** (not agent-runtime /
-dispatcher Settings). `dev-dispatcher-split.sh` starts dispatcher (+ subprocess
-agent-runtime children); start the gateway separately.
+Product default is **`TOOL_HITL_MODE=enforce`** on the **tool-gateway** Settings/Helm/`.env.example`
+(MSP §86). Approvals appear for high-risk tools unless you escape with `TOOL_HITL_MODE=shadow`.
+The setting lives on the tool-gateway process (not agent-runtime / dispatcher Settings).
+`dev-dispatcher-split.sh` starts dispatcher (+ subprocess agent-runtime children); start the
+gateway separately (`make dev-tool-gateway` inherits the Settings default).
 
 ```bash
 # Infra + API (from repo root)
 docker compose -f deploy/docker-compose.yml up -d postgres redis
 cd backend/api && uv run egregore serve --port 8080
 
-# Tool-gateway — process-local enforce only (repo Settings stay shadow)
-TOOL_HITL_MODE=enforce AUTH_ENABLED=false \
+# Tool-gateway — default enforce; omit TOOL_HITL_MODE unless demoing shadow
+AUTH_ENABLED=false \
   uv run egregore tool-gateway --host 127.0.0.1 --port 8092
-# or: make dev-tool-gateway  (if the target exports the same process env)
+# or: make dev-tool-gateway
+# Demo escape: TOOL_HITL_MODE=shadow AUTH_ENABLED=false uv run egregore tool-gateway ...
 
 # Dispatcher split (agent-runtime child: STAGE=staging, USE_TOOL_GATEWAY=true,
 # TOOL_GATEWAY_URL=http://127.0.0.1:8092; prefer STREAM_AGENT_TOKEN_STREAMING=false for HITL)
@@ -209,7 +211,7 @@ After changing `agent.yaml` `hitl_auto_approve`, re-seed catalog: `curl -X POST 
 
 Personas with `hitl_auto_approve: true` (e.g. `gaia_solver`, `consultant`) auto-resume in chat when `NEXT_PUBLIC_HITL_CHAT_AUTO_APPROVE=1`. Resume uses `actor: chat-auto-approve`. This is UI-only — the job still pauses server-side first. Leave that flag unset to prove the inline card.
 
-Smoke: start a work order / specialist job whose persona calls `python_sandbox`. The approval card should appear **inside** the agent chat bubble (not only on `/approvals`). Approve via the inline card or `POST /jobs/{id}/resume`; the agent should resume and SSE should emit `hitl_resolved`. Live proof: `MSP_BACKLOG.md` §85.
+Smoke: start a work order / specialist job whose persona calls `python_sandbox`. The approval card should appear **inside** the agent chat bubble (not only on `/approvals`). Approve via the inline card or `POST /jobs/{id}/resume`; the agent should resume and SSE should emit `hitl_resolved`. Live proof: `MSP_BACKLOG.md` §85; product default: §86.
 
 ### 7. Live chat streaming
 
