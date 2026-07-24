@@ -213,6 +213,10 @@ Personas with `hitl_auto_approve: true` (e.g. `gaia_solver`, `consultant`) auto-
 
 Smoke: start a work order / specialist job whose persona calls `python_sandbox`. The approval card should appear **inside** the agent chat bubble (not only on `/approvals`). Approve via the inline card or `POST /jobs/{id}/resume`; the agent should resume and SSE should emit `hitl_resolved`. Live proof: `MSP_BACKLOG.md` §85; product default: §86.
 
+**MinimalReact HITL (optional):** set process-local `AGENT_RUNNER_IMPL=react` on the agent-runtime
+child (Redis required for `react_hitl:{session_id}` checkpoint). Same approve path; default
+runner remains `langgraph`. See `MSP_BACKLOG.md` §87.
+
 ### 7. Live chat streaming
 
 Agent answers appear during the run (SSE `assistant_delta`) and on completion without page refresh.
