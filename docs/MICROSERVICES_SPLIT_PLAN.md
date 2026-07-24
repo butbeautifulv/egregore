@@ -58,9 +58,10 @@ agent core behind `agent-runtime` can be swapped for a different implementation 
    injection already existed; residual was local `tool_registry` bypass + marker handling.
    `TOOL_HITL_MODE` product default is **enforce** (Settings + Helm chart + `.env.example`) via
    `MSP_BACKLOG.md` §86 — offline overlay was already enforce. UI/dispatcher-split HITL smoke
-   closed via `MSP_BACKLOG.md` §85 (inline `HitlApprovalBlock` + SSE `hitl_resolved`). **Still open:**
-   react HITL resume/checkpointer, multi-persona/concurrent. `MSP_BACKLOG.md` §35, §58, §59, §61,
-   §83, §84, §85, §86.
+   closed via `MSP_BACKLOG.md` §85. MinimalReact HITL pause/resume via Redis checkpoint + job
+   store closed via `MSP_BACKLOG.md` §87 (`AGENT_RUNNER_IMPL=react` process-local; default still
+   `langgraph`). **Still open:** multi-persona/concurrent. `MSP_BACKLOG.md` §35, §58, §59, §61,
+   §83, §84, §85, §86, §87.
 3. **Sandbox isolation beyond K8s/Docker** (gVisor `runtimeClassName`, Kata Containers) — documented
    only, zero code. Only after item 1 is stable. `MSP_BACKLOG.md` §22.5.
 
