@@ -7525,7 +7525,7 @@ Process-local only; Settings/Helm/`.env.example` defaults unchanged (`langgraph`
 - Defaults: `AGENT_RUNNER_IMPL=langgraph`, `USE_TOOL_GATEWAY=false`, `TOOL_HITL_MODE=shadow`
 - React HITL resume / checkpointer: still unsupported
 - `McpToolRegistry` HTTP-fail → local `_local_invoke`: pre-existing, untouched
-- UI/dispatcher-split HITL smoke; multi-persona/concurrent; product flip to enforce: still open
+- UI/dispatcher-split HITL smoke: closed in §85; multi-persona/concurrent; product flip to enforce: still open
 
 ### CI (claim by job name only)
 
@@ -7537,4 +7537,66 @@ Release Gate `30084238775` on sha `d45a774`:
 
 Do not claim aggregate `release-gate` if unrelated WIP on the branch fails other jobs; named jobs
 above are the claim for this slice.
+
+## 85. UI / dispatcher-split HITL smoke closed (§1.2 residual) (2026-07-24)
+
+Live-proved DEVELOPMENT.md §6 operator path: dispatcher-split + web_ui inline
+[`HitlApprovalBlock`](web_ui/components/engagement/hitl-approval-block.tsx) +
+`POST /jobs/{id}/resume` + SSE `hitl_pending` → `hitl_resolved`. No product flip.
+
+### Setup (process-local; defaults unchanged)
+
+| Piece | Setting |
+|-------|---------|
+| tool-gateway | `TOOL_HITL_MODE=enforce AUTH_ENABLED=false` on **gateway process only** (`:8092`) |
+| Settings / Helm / `.env.example` | still `TOOL_HITL_MODE=shadow` |
+| agent-runtime child | `STAGE=staging`, `USE_TOOL_GATEWAY=true`, `TOOL_GATEWAY_URL=http://127.0.0.1:8092`, `STREAM_AGENT_TOKEN_STREAMING=false` |
+| web_ui `.env.local` | `NEXT_PUBLIC_EGRESS_SSE=1` only — **no** `NEXT_PUBLIC_HITL_CHAT_AUTO_APPROVE` |
+| Persona / tool | `gaia_solver` + `python_sandbox` (not `redteam` / `run_active_scan`) |
+
+Chat QA work orders always run `consultant` first; specialist proof enqueued a
+`WorkerJob(persona=gaia_solver, correlation_id=engagement_id)` so the inline card
+hydrates on the same engagement SSE stream.
+
+### Bugfix required for smoke (`8c84d8b`)
+
+After LangGraph `interrupt()`, `arun` returns a partial `raw_response`; the worker
+treated that as empty finding → `mark_failed` wiped `pending_hitl`. Fix in
+`RunWorkerJob` twins (agent-runtime / worker / dispatcher): early-return when
+job status is `AWAITING_APPROVAL`, short-circuit `_execute_resume` on re-HITL
+(dual-check writes pending on original `job_id`), retain sandbox across pause.
+Regression: `backend/agent-runtime/tests/worker/test_hitl_awaiting_preserves_pending.py`.
+
+Also required for pause: `STREAM_AGENT_TOKEN_STREAMING=false` — token `astream`
+path skipped interrupt (workaround; product default flip out of scope).
+
+### Live evidence
+
+| Gate | Evidence |
+|------|----------|
+| Pause | `gaia_solver-ui-badc1979` / eng `hitl-ui-1784892470-8280a1` → `awaiting_approval` |
+| SSE | `hitl_pending` then `hitl_resolved` (actor `operator-ui`) |
+| Inline card | eng `hitl-ui-card-1784892665-ffb9` job `gaia_solver-card-02e64b44` — “Allow gaia_solver to run python_sandbox?” Approve/Reject inside agent bubble |
+| UI approve | card Confirm → `hitl_resolved` `appr-f63bfcd74241` actor `operator-ui` |
+| Which check | First pause **pre-handler** (gateway empty for that call); dual-check may mint a second pending on resume (§83) |
+| Progress | Child log `tool_call` `python_sandbox` `result_status: ok` after approve |
+
+Dual-check / LLM re-invoking `python_sandbox` can produce further `awaiting_approval`
+rounds after a successful tool exec — documented residual (multi-HITL / concurrent
+out of scope). Each approve still leaves `AWAITING_APPROVAL` → `running` and emits
+`hitl_resolved`.
+
+### Explicit non-changes / still open
+
+- Default `TOOL_HITL_MODE=shadow` (no product flip)
+- UI reject as acceptance (backend reject = §83)
+- Chat auto-approve as primary proof
+- React HITL resume/checkpointer; multi-persona/concurrent; k3s HITL smoke
+
+### CI (claim by job name only)
+
+Release Gate run on sha `8c84d8b` (workflow run id recorded after green named jobs):
+
+- `unit-tests (agent-runtime)` / `unit-tests (worker)` — claim when green
+- Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs
 
