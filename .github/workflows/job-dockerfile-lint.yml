@@ -33,6 +33,10 @@ jobs:
           failure-threshold: warning
       - uses: hadolint/hadolint-action@v3.3.0
         with:
+          dockerfile: deploy/Dockerfile.dispatcher.docker-execution
+          failure-threshold: warning
+      - uses: hadolint/hadolint-action@v3.3.0
+        with:
           dockerfile: deploy/Dockerfile.model-gateway
           failure-threshold: warning
       - name: Gate check
