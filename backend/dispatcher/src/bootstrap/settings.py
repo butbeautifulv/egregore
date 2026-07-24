@@ -413,6 +413,13 @@ class Settings(BaseSettings):
         "way SubprocessExecutionBackend's plain subprocess does, so without this "
         "the container has no DEEPSEEK_API_KEY/POSTGRES_HOST/etc.",
     )
+    docker_env_file_overlay: str = Field(
+        default="",
+        validation_alias="DOCKER_ENV_FILE_OVERLAY",
+        description="Optional second --env-file applied after docker_env_file so "
+        "Compose-network hostnames (postgres/redis/tool-gateway) override "
+        "localhost values from a host-oriented .env.",
+    )
     k8s_sandbox_ttl_seconds: float = Field(
         default=600.0,
         validation_alias="K8S_SANDBOX_TTL_SECONDS",

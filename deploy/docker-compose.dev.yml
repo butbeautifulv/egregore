@@ -68,6 +68,7 @@ services:
       DOCKER_WORKER_IMAGE: cxado/egregore-agent-runtime:docker-execution
       DOCKER_NETWORK: deploy_default
       DOCKER_ENV_FILE: /run/egregore/agent-runtime.env
+      DOCKER_ENV_FILE_OVERLAY: /run/egregore/agent-runtime.network.env
       USE_TOOL_GATEWAY: "true"
       TOOL_GATEWAY_URL: http://tool-gateway:8092
     group_add:
@@ -83,6 +84,12 @@ services:
       - type: bind
         source: ../backend/agent-runtime/.env
         target: /run/egregore/agent-runtime.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./docker-execution/agent-runtime.network.env
+        target: /run/egregore/agent-runtime.network.env
         read_only: true
         bind:
           create_host_path: false

@@ -189,6 +189,9 @@ class EngagementContainer:
                     extra_run_args += ["--network", self.settings.docker_network]
                 if self.settings.docker_env_file:
                     extra_run_args += ["--env-file", self.settings.docker_env_file]
+                if self.settings.docker_env_file_overlay:
+                    # Later --env-file wins on duplicate keys (docker run).
+                    extra_run_args += ["--env-file", self.settings.docker_env_file_overlay]
                 self._worker_orchestrators[persona] = WorkerOrchestrator(
                     persona=persona,
                     runtime=LazyInProcessAgentRunner(),
