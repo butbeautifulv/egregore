@@ -7484,3 +7484,57 @@ Release Gate `30082622143` on fix sha `7571e3f` (follow-ups `a5800c1` → `b289b
 Do not claim aggregate `release-gate` here if other unrelated WIP on the branch fails other jobs;
 named jobs above are the claim for this slice.
 
+## 84. MinimalReact → tool-gateway InvokeTool residual closed (§58.1) (2026-07-24)
+
+Honest baseline: on the **job path** with `USE_TOOL_GATEWAY=true`, `RunWorkerJob` already injected
+`mcp_tool_registry.resolve(...)` tools into whichever `AGENT_RUNNER_IMPL` runs — including `"react"`.
+§59.2 overstated that MinimalReact never touched InvokeTool.
+
+### What was still open (closed here)
+
+1. Fallback when `sandbox_tools is None` → local `tool_registry` **bypassed** gateway.
+2. Gateway `hitl_required` marker JSON was fed to the model as ToolMessage content (no
+   `parse_hitl_marker`).
+3. No regression tests / live proof for `AGENT_RUNNER_IMPL=react` + gateway.
+
+### Code (`d45a774` / `8b14670` / `6db5124`)
+
+[`MinimalReactAgentRunner`](backend/agent-runtime/src/cys_core/runtime/react_agent.py) (+ worker twin):
+
+| Condition | Behavior |
+|-----------|----------|
+| `sandbox_tools is not None` | Use injected list (job path) |
+| `mcp_tool_registry.use_gateway` + `sandbox_id` | `mcp_tool_registry.resolve(...)` (`token=""`) |
+| gateway on, no sandbox_id, tools None | Fail closed — no local bypass |
+| gateway off | Local `tool_registry.resolve` |
+
+After `tool.ainvoke`, `parse_hitl_marker(content)` → same refuse error as static `hitl_tools` (no
+resume). Uses `mcp_tool_registry.use_gateway` rather than importing `bootstrap.settings` (arch-lint).
+
+### Live evidence
+
+Process-local only; Settings/Helm/`.env.example` defaults unchanged (`langgraph` / `false` / `shadow`).
+
+| Mode | `session_id` | `sandbox_id` | Outcome |
+|------|--------------|--------------|---------|
+| Shadow | `react-gw-1784886545-f69808c5` | `sbx-bb05fcac7a38` | Gateway log: `tool_gateway_hitl_required_shadow` + sandbox-token shadow for `python_sandbox` / `gaia_solver` — HTTP `/invoke` path exercised |
+| Enforce | `react-gw-1784886583-2fe109da` | `sbx-d7637b3ccf9d` | `{"error": "tool 'python_sandbox' requires human approval; MinimalReactAgentRunner does not support HITL resume"}` — fail-closed, **not** LangGraph pause |
+
+### Explicit non-changes / residuals
+
+- Defaults: `AGENT_RUNNER_IMPL=langgraph`, `USE_TOOL_GATEWAY=false`, `TOOL_HITL_MODE=shadow`
+- React HITL resume / checkpointer: still unsupported
+- `McpToolRegistry` HTTP-fail → local `_local_invoke`: pre-existing, untouched
+- UI/dispatcher-split HITL smoke; multi-persona/concurrent; product flip to enforce: still open
+
+### CI (claim by job name only)
+
+Release Gate `30084238775` on sha `d45a774`:
+
+- `unit-tests (agent-runtime)` **success**
+- `unit-tests (worker)` **success**
+- `lint (agent-runtime)` **success**
+
+Do not claim aggregate `release-gate` if unrelated WIP on the branch fails other jobs; named jobs
+above are the claim for this slice.
+
