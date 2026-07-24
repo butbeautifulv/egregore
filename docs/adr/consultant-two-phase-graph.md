@@ -42,3 +42,10 @@ uv run pytest tests/runtime/test_consultant_graph.py \
   tests/worker/test_consultant_tool_ladder.py \
   tests/application/test_catalog_planner_strategy.py -q
 ```
+
+**Live proof (2026-07-24):** local `CONSULTANT_TWO_PHASE_GRAPH=true` (agent-runtime `.env`, not
+committed) + `scripts/dev-dispatcher-split.sh` subprocess path.
+`job_id=consultant-2p-e3426092` / `corr-2p-56d07626` emitted `consultant_graph_enabled` and Redis
+egress `job_finished` with `success: true`. Settings / Helm / k3s default remains `false`.
+See `MSP_BACKLOG.md` §82. CI: Release Gate `30079389649` — `unit-tests (worker)` and
+`unit-tests (agent-runtime)` success on `932fcc8`.
