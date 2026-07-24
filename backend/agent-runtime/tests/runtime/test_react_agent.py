@@ -186,11 +186,17 @@ async def test_arun_gateway_on_with_sandbox_id_uses_mcp_resolve(monkeypatch):
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_arun_gateway_hitl_marker_fails_closed_without_feeding_model():
+async def test_arun_gateway_hitl_marker_pauses_with_checkpoint(monkeypatch):
     from cys_core.registry.mcp_tools import HITL_MARKER_KEY
+    from cys_core.runtime.react_hitl_checkpoint import InMemoryReactHitlCheckpoint
 
     marker = json.dumps(
-        {HITL_MARKER_KEY: True, "tool_name": "python_sandbox", "risk_level": "high", "approval_token": "t"},
+        {
+            HITL_MARKER_KEY: True,
+            "tool_name": "python_sandbox",
+            "risk_level": "high",
+            "approval_token": "tok-gw",
+        },
         ensure_ascii=False,
     )
     tool = _FakeTool("python_sandbox", marker)
@@ -199,19 +205,35 @@ async def test_arun_gateway_hitl_marker_fails_closed_without_feeding_model():
         tool_calls=[{"name": "python_sandbox", "args": {"code": "1"}, "id": "call_1"}],
     )
     model = _FakeModel([tool_call_response])
-    runner = MinimalReactAgentRunner(registry=_FakeRegistry(_defn()), model_connector=_FakeModelConnector(model))
+    ckpt = InMemoryReactHitlCheckpoint()
+    pauses: list[dict[str, Any]] = []
+
+    monkeypatch.setattr(
+        "cys_core.runtime.react_agent.register_hitl_pause",
+        lambda preview: pauses.append(preview) or preview,
+    )
+    runner = MinimalReactAgentRunner(
+        registry=_FakeRegistry(_defn()),
+        model_connector=_FakeModelConnector(model),
+        hitl_checkpoint=ckpt,
+    )
 
     result = await runner.arun("soc", "run code", session_id="s-marker", sandbox_tools=[tool])
 
-    assert "requires human approval" in result["error"]
-    assert "does not support HITL resume" in result["error"]
+    assert "Awaiting human approval" in result["raw_response"]
+    assert pauses and pauses[0]["tool"] == "python_sandbox"
+    blob = ckpt.load("s-marker")
+    assert blob is not None
+    assert blob["pause_kind"] == "gateway"
+    assert blob["approval_token"] == "tok-gw"
     assert tool.invocations == [{"code": "1"}]
-    assert len(model.calls) == 1
 
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_arun_refuses_hitl_gated_tool_call_instead_of_executing_it():
+async def test_arun_persona_hitl_gate_pauses_without_executing_tool(monkeypatch):
+    from cys_core.runtime.react_hitl_checkpoint import InMemoryReactHitlCheckpoint
+
     tool = _FakeTool("dangerous_action", "should never run")
     tool_call_response = AIMessage(
         content="",
@@ -219,12 +241,128 @@ async def test_arun_refuses_hitl_gated_tool_call_instead_of_executing_it():
     )
     model = _FakeModel([tool_call_response])
     defn = _defn(hitl_tools={"dangerous_action": True})
-    runner = MinimalReactAgentRunner(registry=_FakeRegistry(defn), model_connector=_FakeModelConnector(model))
+    ckpt = InMemoryReactHitlCheckpoint()
+    pauses: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        "cys_core.runtime.react_agent.register_hitl_pause",
+        lambda preview: pauses.append(preview) or preview,
+    )
+    runner = MinimalReactAgentRunner(
+        registry=_FakeRegistry(defn),
+        model_connector=_FakeModelConnector(model),
+        hitl_checkpoint=ckpt,
+    )
 
     result = await runner.arun("soc", "do the dangerous thing", session_id="s3", sandbox_tools=[tool])
 
-    assert "requires human approval" in result["error"]
+    assert "Awaiting human approval" in result["raw_response"]
     assert tool.invocations == []
+    assert ckpt.load("s3")["pause_kind"] == "persona"
+    assert pauses
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_aresume_approve_runs_tool_and_continues(monkeypatch):
+    from cys_core.runtime.react_hitl_checkpoint import InMemoryReactHitlCheckpoint, serialize_messages
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    tool = _FakeTool("dangerous_action", "ok")
+    final = AIMessage(content="done after approve")
+    model = _FakeModel([final])
+    defn = _defn(hitl_tools={"dangerous_action": True})
+    ckpt = InMemoryReactHitlCheckpoint()
+    messages = [SystemMessage(content="sys"), HumanMessage(content="go")]
+    # AI message with tool call already appended as in pause path
+    messages.append(
+        AIMessage(
+            content="",
+            tool_calls=[{"name": "dangerous_action", "args": {"x": 1}, "id": "call_1"}],
+        )
+    )
+    ckpt.save(
+        "s-resume",
+        {
+            "pause_kind": "persona",
+            "persona": "soc",
+            "profile_id": "cybersec-soc",
+            "messages": serialize_messages(messages),
+            "pending_call": {"name": "dangerous_action", "args": {"x": 1}, "id": "call_1"},
+            "approval_token": "",
+            "remaining_iterations": 3,
+            "recursion_limit": 4,
+            "sandbox_id": "",
+            "job_id": "j1",
+            "correlation_id": "",
+            "tool_name": "dangerous_action",
+            "tool_args": {"x": 1},
+            "risk_level": "high",
+        },
+    )
+    monkeypatch.setattr("cys_core.runtime.react_agent.register_hitl_pause", lambda preview: preview)
+    runner = MinimalReactAgentRunner(
+        registry=_FakeRegistry(defn),
+        model_connector=_FakeModelConnector(model),
+        hitl_checkpoint=ckpt,
+    )
+
+    result = await runner.aresume(
+        "soc",
+        "s-resume",
+        {"decision": "approve"},
+        sandbox_tools=[tool],
+    )
+
+    assert result == {"raw_response": "done after approve"}
+    assert tool.invocations == [{"x": 1}]
+    assert ckpt.load("s-resume") is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_aresume_reject_clears_checkpoint_without_tool():
+    from cys_core.runtime.react_hitl_checkpoint import InMemoryReactHitlCheckpoint
+
+    tool = _FakeTool("dangerous_action", "nope")
+    ckpt = InMemoryReactHitlCheckpoint()
+    ckpt.save(
+        "s-rej",
+        {
+            "pause_kind": "persona",
+            "messages": [],
+            "pending_call": {"name": "dangerous_action", "args": {}, "id": "c1"},
+            "approval_token": "",
+            "remaining_iterations": 1,
+            "recursion_limit": 2,
+            "tool_name": "dangerous_action",
+            "tool_args": {},
+        },
+    )
+    runner = MinimalReactAgentRunner(
+        registry=_FakeRegistry(_defn(hitl_tools={"dangerous_action": True})),
+        model_connector=_FakeModelConnector(_FakeModel([])),
+        hitl_checkpoint=ckpt,
+    )
+
+    result = await runner.aresume("soc", "s-rej", {"decision": "reject"}, sandbox_tools=[tool])
+
+    assert "rejected" in result["error"]
+    assert tool.invocations == []
+    assert ckpt.load("s-rej") is None
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_aresume_missing_checkpoint_errors():
+    from cys_core.runtime.react_hitl_checkpoint import InMemoryReactHitlCheckpoint
+
+    runner = MinimalReactAgentRunner(
+        registry=_FakeRegistry(_defn()),
+        model_connector=_FakeModelConnector(_FakeModel([])),
+        hitl_checkpoint=InMemoryReactHitlCheckpoint(),
+    )
+    result = await runner.aresume("soc", "missing", {"decision": "approve"})
+    assert "checkpoint missing" in result["error"]
 
 
 @pytest.mark.unit
@@ -259,18 +397,6 @@ async def test_arun_hits_recursion_limit_if_model_never_stops_calling_tools():
 
     assert result == {"error": "recursion_limit_exceeded"}
     assert len(model.calls) == 3
-
-
-@pytest.mark.unit
-@pytest.mark.asyncio
-async def test_aresume_is_not_supported():
-    runner = MinimalReactAgentRunner(
-        registry=_FakeRegistry(_defn()), model_connector=_FakeModelConnector(_FakeModel([]))
-    )
-
-    result = await runner.aresume("soc", "s1", {"approved": True})
-
-    assert "does not support HITL resume" in result["error"]
 
 
 @pytest.mark.unit

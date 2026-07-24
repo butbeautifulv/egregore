@@ -444,6 +444,8 @@ class RunWorkerJob:
             resume_payload = {
                 "decision": job.payload.get("decision"),
                 "approval_id": job.payload.get("approval_id"),
+                # MinimalReact aresume applies edited/approved args (MSP §87).
+                "tool_args": job.payload.get("tool_args") or {},
             }
             result = await self._agent_executor.resume(
                 persona=job.persona,
