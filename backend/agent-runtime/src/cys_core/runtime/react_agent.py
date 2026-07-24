@@ -4,11 +4,9 @@ import json
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.runnables import RunnableConfig
 
 from cys_core.application.ports.stream_context import StreamContext
 from cys_core.application.reasoning.sgr_tooling import resolve_agent_tool_names
-from cys_core.application.runtime_config import get_stream_agent_token_streaming
 from cys_core.domain.catalog.profile_id import DEFAULT_PROFILE_ID
 from cys_core.domain.messaging import extract_message_content
 from cys_core.domain.parsing.json_text import parse_json_text
@@ -16,9 +14,7 @@ from cys_core.domain.security.exceptions import SecurityViolation
 from cys_core.domain.security.factory import get_input_sanitizer, get_output_guardrails
 from cys_core.domain.security.prompt_context import REFUSAL_MESSAGE
 from cys_core.domain.workers.job_budget import JobBudgetExceeded, JobBudgetTracker
-from cys_core.infrastructure.observability.egress_streaming_callback import build_egress_streaming_callbacks
 from cys_core.llm import get_model_connector
-from cys_core.llm.tool_call_parsing import tool_call_id_from_mapping
 from cys_core.registry.agents import get_agent_registry
 from cys_core.registry.schemas import schema_registry
 from cys_core.registry.tools import tool_registry
@@ -117,28 +113,17 @@ class MinimalReactAgentRunner:
         bound_model = model.bind_tools(tools) if tools else model
 
         messages: list[Any] = [SystemMessage(content=defn.system_prompt), HumanMessage(content=sanitized)]
-        invoke_config: RunnableConfig = {}
-        if stream_context is not None:
-            invoke_config["callbacks"] = build_egress_streaming_callbacks(stream_context)
 
         try:
             JobBudgetTracker.record_tokens(sid, JobBudgetTracker.estimate_tokens(sanitized))
             for _ in range(recursion_limit or self._max_iterations):
-                if stream_context is not None and get_stream_agent_token_streaming():
-                    response = None
-                    async for chunk in bound_model.astream(messages, config=invoke_config):
-                        if isinstance(chunk, AIMessage):
-                            response = chunk
-                    if response is None:
-                        response = await bound_model.ainvoke(messages, config=invoke_config)
-                else:
-                    response = await bound_model.ainvoke(messages, config=invoke_config)
+                response = await bound_model.ainvoke(messages)
                 messages.append(response)
                 JobBudgetTracker.record_tokens(sid, JobBudgetTracker.estimate_tokens(str(response.content)))
                 tool_calls = getattr(response, "tool_calls", None) or []
                 if not tool_calls:
                     return self._finalize(response, defn)
-                for call_index, call in enumerate(tool_calls):
+                for call in tool_calls:
                     tool_name = call["name"]
                     if tool_name in hitl_gated:
                         return {
@@ -159,12 +144,7 @@ class MinimalReactAgentRunner:
                             content = result
                         else:
                             content = json.dumps(result, ensure_ascii=False, default=str)
-                    messages.append(
-                        ToolMessage(
-                            content=content,
-                            tool_call_id=tool_call_id_from_mapping(call, index=call_index),
-                        )
-                    )
+                    messages.append(ToolMessage(content=content, tool_call_id=call.get("id", "")))
                     JobBudgetTracker.record_tokens(sid, JobBudgetTracker.estimate_tokens(content))
         except JobBudgetExceeded as exc:
             return {"error": str(exc)}
