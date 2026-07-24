@@ -21,7 +21,7 @@ future idea into:
 
 | Bucket | Examples | Rule |
 |--------|----------|------|
-| **A. Decisions** | `TOOL_HITL_MODE` / `TOOL_SCOPE_MODE` → enforce; cosign keyless vs key; `required_status_checks`; RFC7807 / 503 mapping | No big refactor — owner + date + observable promotion signal |
+| **A. Decisions** | `TOOL_HITL_MODE→enforce` **done** (2026-07-24, `MSP_BACKLOG.md` §86); `TOOL_SCOPE_MODE` → enforce still open; cosign keyless vs key; `required_status_checks`; RFC7807 / 503 mapping | No big refactor — owner + date + observable promotion signal |
 | **B. Multipliers** | Dup-file CI; cross-process store contract; Protocol + fake second impl; gateway-only tool path; package-matrix SSOT | Do before or interleaved with large §8/§9 work — ROI compounds |
 | **C. End-state architecture** | Domain packs, unified memory, runner marketplace, deploy ladder, async Postgres | Opportunistic when touching the area (see §6 fix 4), not a dedicated "big bang" |
 
