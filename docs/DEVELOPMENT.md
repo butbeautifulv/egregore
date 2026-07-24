@@ -230,7 +230,9 @@ cd backend/api && uv run egregore serve --port 8080
 
 # Docker execution (explicitly opt-in: Dispatcher gets host docker.sock — host-root-equivalent).
 # Default Dockerfile.dispatcher has no Docker CLI (Release Gate SCA). This profile builds
-# deploy/Dockerfile.dispatcher.docker-execution. Build agent-runtime image, then start:
+# deploy/Dockerfile.dispatcher.docker-execution. DOCKER_ENV_FILE_OVERLAY remaps localhost
+# hosts from backend/agent-runtime/.env to compose DNS (postgres/redis/tool-gateway).
+# Build agent-runtime image, then start:
 docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml \
   --profile image-build build agent-runtime-image dispatcher
 DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)" \

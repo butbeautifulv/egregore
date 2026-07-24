@@ -7298,3 +7298,69 @@ in an emergency, since that wasn't part of what was asked. Verified after applyi
 false`, and (GitHub defaults that came along with creating the ruleset) `allow_force_pushes`/
 `allow_deletions` both `false`. No PR review requirement added — not requested, would have been
 scope creep beyond the specific gap that was flagged.
+
+## 81. Docker ExecutionBackend live + Trivy unblock (2026-07-24)
+
+Closed plan §1 item 1's remaining Docker gap: CLI-out of default/corp images (SCA), opt-in
+CLI image for Compose, live job through `docker run`.
+
+### Phase 0 baseline (local Trivy)
+
+Built `cxado/egregore-dispatcher:p0-baseline` from pre-fix `Dockerfile.dispatcher` (with
+`COPY` of `docker:29.3.1-cli`). After `deploy/.trivyignore`, **11 HIGH** findings — all
+`stdlib@v1.25.8` on `usr/local/bin/docker`:
+
+CVE-2026-27145, CVE-2026-32280, CVE-2026-32281, CVE-2026-32283, CVE-2026-33811,
+CVE-2026-33814, CVE-2026-39820, CVE-2026-39822, CVE-2026-39836, CVE-2026-42499,
+CVE-2026-42504.
+
+After stripping the CLI from the default image: **0** CRITICAL/HIGH (same ignorefile).
+
+### Image split (not `.trivyignore` growth)
+
+| Image | Dockerfile | Docker CLI | Release Gate `container-scan` |
+|---|---|---|---|
+| Default / GHCR | `deploy/Dockerfile.dispatcher` | no | yes — must be green |
+| Corp / Kaniko | `deploy/Dockerfile.corp.dispatcher` | no | offline path; same unused-CLI waste removed |
+| Local opt-in | `deploy/Dockerfile.dispatcher.docker-execution` (new) | yes, pinned digest | **no** this slice (privilege-shaped) |
+
+Hadolint: explicit step for the new Dockerfile in `.github/workflows/job-dockerfile-lint.yml`.
+Compose `docker-execution` builds the CLI variant; `DOCKER_NETWORK=deploy_default` matched the
+live compose project network.
+
+### Live bugs found and fixed
+
+1. **Host `.env` uses `POSTGRES_HOST=localhost`** — child on `deploy_default` cannot reach Postgres.
+   Fix: `DOCKER_ENV_FILE_OVERLAY` + `deploy/docker-execution/agent-runtime.network.env`
+   (`postgres`/`redis`/`tool-gateway` service DNS); second `--env-file` wins on duplicate keys.
+   Synced dispatcher/worker/agent-runtime settings + `engagement_container`.
+2. **`DockerExecutionBackend` argv was `uv run egregore run-sandboxed-job`** against an image whose
+   `ENTRYPOINT` is already `egregore` → effective `egregore uv …` (argparse invalid choice).
+   First failure mode was masked: `main()` calls `get_container()` before `parse_args()`, so a
+   Postgres refuse crashed first. After overlay, argparse failed. Fix: args are only
+   `run-sandboxed-job --job-json -`; fixtures/tests updated to match ENTRYPOINT contract.
+
+### Live proof
+
+Compose recipe from `docs/DEVELOPMENT.md`: build `agent-runtime-image` + dispatcher, `DOCKER_GID`
+set, `--profile docker-execution up`. Sock smoke: `docker version` / `docker info` from inside
+dispatcher. Enqueued `WorkerJob(persona="soc")` via `get_job_queue()` (same shape as §56).
+
+Evidence in Redis egress (not only dispatcher stdout):
+
+- `soc-docker-proof-c743ee02` / `corr-docker-proof-3e086eec`: `job_started` → `job_finished`
+  with parseable payload (`success: false`, DeepSeek auth failure — application outcome, not
+  IPC/parse break).
+- `soc-docker-proof-89c19c56` / `corr-4c19b959`: same shape.
+- Child command observed as `egregore run-sandboxed-job …` (correct ENTRYPOINT+args).
+
+### CI
+
+- `container-scan (dispatcher) / trivy-image` **success** on runs `30077366483` (sha `a2b81c8`,
+  CLI strip) and `30077527976` (sha `56b03f9`, Compose wire). Aggregate `release-gate` success
+  on both. Opt-in docker-execution image intentionally excluded from the scan matrix.
+
+### Still out of scope
+
+Helm docker.sock path; putting the CLI image into `container-scan`/`sign`; flipping HITL /
+consultant flags; gVisor/Kata.

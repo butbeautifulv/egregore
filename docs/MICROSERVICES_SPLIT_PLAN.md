@@ -33,12 +33,16 @@ agent core behind `agent-runtime` can be swapped for a different implementation 
 
 1. **Deploy bootstrap for `docker`/`k8s` `ExecutionBackend` modes.** `subprocess`/same-host mode is
    proven (`MSP_BACKLOG.md` §56). **`k8s` mode is deployed on offline P30** (`MSP_BACKLOG.md` §68):
-   dispatcher Deployment + agent-runtime Batch Jobs + Helm/RBAC/Kaniko split images. The Docker
-   bootstrap is now implemented as an explicit Compose profile (`docker-execution`) in `ecdb964`:
-   dispatcher gets a pinned Docker CLI, a read-only socket bind, and a separate image-builder profile.
-   It remains opt-in because Docker socket access is host-root-equivalent; it has not been live-run
-   locally. Validation is presently blocked by Trivy's dispatcher image scan, not Compose config
-   (`30014310150`). `MSP_BACKLOG.md` §52.4, §52.5, §74.
+   dispatcher Deployment + agent-runtime Batch Jobs + Helm/RBAC/Kaniko split images. **Docker mode
+   is live-proven locally** (`MSP_BACKLOG.md` §81): Compose profiles `docker-execution` +
+   `image-build`; default/GHCR + corp dispatcher images no longer ship the Docker CLI (Trivy
+   `container-scan (dispatcher)` green — runs `30077366483` / `30077527976`); opt-in
+   `Dockerfile.dispatcher.docker-execution` keeps the pinned CLI for the Compose profile only
+   (deliberately **not** in the Release Gate `container-scan` matrix — privilege-shaped local
+   profile). Live job `soc-docker-proof-*` ran via `docker run` child of
+   `cxado/egregore-agent-runtime:docker-execution`, reached `job_finished` with a parseable
+   RunResult (LLM auth failure is an application outcome, not an IPC/parse break). Still opt-in /
+   not the default stack (socket = host-root-equivalent). `MSP_BACKLOG.md` §52.4, §52.5, §74, §81.
 2. **HITL pause/resume redesign for the cross-process case.** Design (`§35`, refuse-then-retry
    with an approval token) is built both sides for the LangGraph path and **proven live end to end**
    (`§61`): `tool-gateway` classifies risk and mints/verifies approval tokens (`§58`);
