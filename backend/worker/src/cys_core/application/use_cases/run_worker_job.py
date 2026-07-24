@@ -54,7 +54,7 @@ from cys_core.domain.security.sanitizer import InputSanitizer
 from cys_core.domain.workers.bus_job_ids import is_bus_worker_job_id
 from cys_core.domain.workers.exceptions import JobBudgetExceeded
 from cys_core.domain.workers.job_budget import JobBudgetTracker
-from cys_core.domain.workers.models import RunResult, WorkerJob
+from cys_core.domain.workers.models import RunResult, WorkerJob, WorkerJobStatus
 
 logger = structlog.get_logger(__name__)
 
@@ -154,6 +154,19 @@ class RunWorkerJob:
         self._workspace_store = workspace_store
         self._metrics = metrics
         self._build_job_trace_metadata = build_job_trace_metadata
+
+    def _is_awaiting_hitl(self, job_id: str) -> bool:
+        """True when SecurityMiddleware/gateway HITL already paused this job.
+
+        LangGraph ``interrupt()`` returns control to ``arun`` with a partial
+        message; without this check the worker treats that as an empty finding
+        and ``mark_failed`` wipes ``pending_hitl`` (UI/dispatcher HITL smoke).
+        """
+        store = getattr(self._job_finalizer, "_job_store", None)
+        if store is None or not hasattr(store, "get"):
+            return False
+        record = store.get(job_id)
+        return record is not None and record.status == WorkerJobStatus.AWAITING_APPROVAL
 
     def _workspace_id_for_job(self, job: WorkerJob, investigation_id: str) -> str:
         store = self._context_builder._engagement_store
@@ -442,6 +455,24 @@ class RunWorkerJob:
                 profile_id=profile_id,
                 job_id=job.job_id,
             )
+            # Dual-check / re-HITL during aresume pauses the *original* job_id
+            # (from session_id), not resume-{id}. Exit without finalize so the
+            # operator can approve again (UI/dispatcher HITL smoke).
+            original_job_id = str(job.event_id or "").strip()
+            if self._is_awaiting_hitl(original_job_id) or self._is_awaiting_hitl(job.job_id):
+                logger.info(
+                    "worker_job_awaiting_hitl_on_resume",
+                    job_id=job.job_id,
+                    original_job_id=original_job_id,
+                    persona=job.persona,
+                    engagement_id=investigation_id,
+                )
+                return RunResult(
+                    job_id=job.job_id,
+                    persona=job.persona,
+                    success=True,
+                    sandbox_id=creds.sandbox_id,
+                )
             await self._finding_publisher.publish(
                 job=job,
                 defn=defn,
@@ -458,6 +489,20 @@ class RunWorkerJob:
                 sandbox_id=creds.sandbox_id,
             )
         except Exception as exc:
+            original_job_id = str(job.event_id or "").strip()
+            if self._is_awaiting_hitl(original_job_id) or self._is_awaiting_hitl(job.job_id):
+                logger.info(
+                    "worker_job_awaiting_hitl_on_resume_error",
+                    job_id=job.job_id,
+                    original_job_id=original_job_id,
+                    error=str(exc)[:200],
+                )
+                return RunResult(
+                    job_id=job.job_id,
+                    persona=job.persona,
+                    success=True,
+                    sandbox_id=creds.sandbox_id if creds else "",
+                )
             await self._job_finalizer.mark_runtime_failure(job, str(exc), exc=exc)
             return RunResult(job_id=job.job_id, persona=job.persona, success=False, error=str(exc))
         finally:
@@ -608,6 +653,8 @@ class RunWorkerJob:
                 planned_tool_calls = (
                     has_planned_tool_calls(result) if isinstance(result, dict) else False
                 )
+                if self._is_awaiting_hitl(job.job_id):
+                    return result if isinstance(result, dict) else {}, planned_tool_calls
                 validated = self._result_validator.validate(
                     result=result, schema_name=defn.schema_name or ""
                 )
@@ -966,6 +1013,20 @@ class RunWorkerJob:
                     defn,
                 )
 
+                if self._is_awaiting_hitl(job.job_id):
+                    logger.info(
+                        "worker_job_awaiting_hitl",
+                        job_id=job.job_id,
+                        persona=job.persona,
+                        engagement_id=investigation_id,
+                    )
+                    return RunResult(
+                        job_id=job.job_id,
+                        persona=job.persona,
+                        success=True,
+                        sandbox_id=creds.sandbox_id,
+                    )
+
                 noop_result = await self._handle_noop_finding(job, result, session_id, investigation_id, creds)
                 if noop_result is not None:
                     return noop_result
@@ -1021,6 +1082,20 @@ class RunWorkerJob:
                 await self._job_finalizer.mark_security_failure(job, exc=exc)
                 return RunResult(job_id=job.job_id, persona=job.persona, success=False, error=str(exc))
             except Exception as exc:
+                if self._is_awaiting_hitl(job.job_id):
+                    logger.info(
+                        "worker_job_awaiting_hitl_after_error",
+                        job_id=job.job_id,
+                        persona=job.persona,
+                        engagement_id=investigation_id,
+                        error=str(exc)[:200],
+                    )
+                    return RunResult(
+                        job_id=job.job_id,
+                        persona=job.persona,
+                        success=True,
+                        sandbox_id=creds.sandbox_id if creds else "",
+                    )
                 if _is_recursion_limit_error(exc):
                     salvaged = await self.try_salvage_partial(
                         job,
@@ -1034,11 +1109,21 @@ class RunWorkerJob:
                 await self._job_finalizer.mark_runtime_failure(job, str(exc), exc=exc)
                 return RunResult(job_id=job.job_id, persona=job.persona, success=False, error=str(exc))
             finally:
-                with self._worker_tracing.span(
-                    "worker.sandbox.destroy",
-                    persona=job.persona,
-                    job_id=job.job_id,
-                    engagement_id=investigation_id,
-                    tenant_id=job.tenant_id,
-                ):
-                    await self.sandbox.adestroy(run_id)
+                # Keep sandbox credentials alive across HITL pause — LangGraph
+                # checkpoint tool closures still bind the original sandbox_id/token.
+                if self._is_awaiting_hitl(job.job_id):
+                    logger.info(
+                        "worker_sandbox_retained_for_hitl",
+                        job_id=job.job_id,
+                        persona=job.persona,
+                        engagement_id=investigation_id,
+                    )
+                else:
+                    with self._worker_tracing.span(
+                        "worker.sandbox.destroy",
+                        persona=job.persona,
+                        job_id=job.job_id,
+                        engagement_id=investigation_id,
+                        tenant_id=job.tenant_id,
+                    ):
+                        await self.sandbox.adestroy(run_id)
