@@ -490,15 +490,15 @@ class Settings(BaseSettings):
         "as tool_scope_mode/authz_mode.",
     )
     tool_hitl_mode: str = Field(
-        default="shadow",
+        default="enforce",
         validation_alias="TOOL_HITL_MODE",
         description="off|shadow|enforce for InvokeTool's tool-call-level HITL risk check "
-        "(docs/MSP_BACKLOG.md §35/§58). Classifies each call via classify_tool_risk_pure "
-        "against the persona's hitl_threshold; in 'enforce' a call above threshold is refused "
-        "with hitl_required=True instead of executed, mirroring the caller's own "
-        "check_scope/check_sandbox_token rollout: default 'shadow' logs what would have been "
-        "refused without blocking anything, until real traffic confirms which calls actually "
-        "need this before it can deny a live call. Same off|shadow|enforce shape as "
+        "(docs/MSP_BACKLOG.md §35/§58; live-proven §61/§83/§85; product default §86). "
+        "Classifies each call via classify_tool_risk_pure against the persona's "
+        "hitl_threshold; in 'enforce' a call above threshold is refused with "
+        "hitl_required=True instead of executed. Default 'enforce' after LangGraph "
+        "pause/resume + UI smoke. Escape hatch for demos: TOOL_HITL_MODE=shadow "
+        "(log would-refuse without blocking). Same off|shadow|enforce shape as "
         "tool_scope_mode/tool_sandbox_token_mode.",
     )
     allow_legacy_tenant_tokens: bool = Field(
