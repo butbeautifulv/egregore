@@ -264,8 +264,9 @@ async def test_arun_persona_hitl_gate_pauses_without_executing_tool(monkeypatch)
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_aresume_approve_runs_tool_and_continues(monkeypatch):
-    from cys_core.runtime.react_hitl_checkpoint import InMemoryReactHitlCheckpoint, serialize_messages
     from langchain_core.messages import HumanMessage, SystemMessage
+
+    from cys_core.runtime.react_hitl_checkpoint import InMemoryReactHitlCheckpoint, serialize_messages
 
     tool = _FakeTool("dangerous_action", "ok")
     final = AIMessage(content="done after approve")

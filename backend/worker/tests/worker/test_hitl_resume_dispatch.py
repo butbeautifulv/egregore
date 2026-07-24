@@ -35,7 +35,7 @@ async def test_run_worker_job_resume_branch_calls_aresume_and_publishes():
     aresume.assert_awaited_once_with(
         "soc",
         "worker:soc:job-1",
-        {"decision": "approve", "approval_id": "appr-1"},
+        {"decision": "approve", "approval_id": "appr-1", "tool_args": {}},
         sandbox_tools=[],
         tenant_id="default",
         investigation_id="job-1",
