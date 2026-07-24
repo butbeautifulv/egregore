@@ -25,9 +25,27 @@ class WorkerAgentExecutor:
         self._self_refine_max = self_refine_max
 
     async def resume(
-        self, *, persona: str, session_id: str, resume_payload: dict[str, Any]
+        self,
+        *,
+        persona: str,
+        session_id: str,
+        resume_payload: dict[str, Any],
+        sandbox_tools: list | None = None,
+        tenant_id: str | None = None,
+        investigation_id: str | None = None,
+        profile_id: str | None = None,
+        job_id: str | None = None,
     ) -> dict[str, Any]:
-        return await self._runtime.aresume(persona, session_id, resume_payload)
+        return await self._runtime.aresume(
+            persona,
+            session_id,
+            resume_payload,
+            sandbox_tools=sandbox_tools,
+            tenant_id=tenant_id,
+            investigation_id=investigation_id,
+            profile_id=profile_id,
+            job_id=job_id,
+        )
 
     async def run(
         self,

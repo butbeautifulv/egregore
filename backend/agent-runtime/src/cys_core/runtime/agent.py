@@ -517,9 +517,31 @@ class AgentRuntime:
             return {"mode": sgr.mode, "error": "sgr_preflight_failed"}
         return {}
 
-    async def aresume(self, name: str, session_id: str, resume: dict[str, Any]) -> dict[str, Any]:
+    async def aresume(
+        self,
+        name: str,
+        session_id: str,
+        resume: dict[str, Any],
+        *,
+        sandbox_tools: list | None = None,
+        tenant_id: str | None = None,
+        investigation_id: str | None = None,
+        profile_id: str | None = None,
+        job_id: str | None = None,
+    ) -> dict[str, Any]:
+        # sandbox_tools must match the paused run's gateway-backed tools; rebuilding
+        # with catalog defaults bypasses tool-gateway HITL on LangGraph replay
+        # (docs/MSP_BACKLOG.md §61.4 / §83 live reject proof).
         defn = self.registry.get(name)
-        agent = await self.acreate(defn, session_id=session_id)
+        agent = await self.acreate(
+            defn,
+            session_id=session_id,
+            sandbox_tools=sandbox_tools,
+            tenant_id=tenant_id or "default",
+            investigation_id=investigation_id or "",
+            profile_id=profile_id or DEFAULT_PROFILE_ID,
+            job_id=job_id or "",
+        )
         schema = schema_registry.get(defn.schema_name)
         config = merge_langchain_config(
             {

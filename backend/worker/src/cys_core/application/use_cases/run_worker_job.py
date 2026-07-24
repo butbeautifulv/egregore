@@ -400,6 +400,34 @@ class RunWorkerJob:
         try:
             creds = await self._create_sandbox(job, run_id, investigation_id, job.resume_checkpoint_ref)
             defn = self._resolve_defn(job, investigation_id)
+            profile_id = resolve_profile_id(payload=job.payload, catalog_entry=defn)
+            workspace_id = ""
+            sandbox_tools: list = []
+            if self.use_tool_gateway:
+                sandbox_tools.extend(
+                    self.resolve_mcp_tools(
+                        defn.tools,
+                        creds.sandbox_id,
+                        persona=job.persona,
+                        job_id=job.job_id,
+                        correlation_id=job.correlation_id,
+                        profile_id=profile_id,
+                        workspace_id=workspace_id,
+                        token=creds.token,
+                    )
+                )
+            else:
+                sandbox_tools.extend(self.resolve_legacy_tools(defn.tools))
+            if defn.skills:
+                sandbox_tools.append(
+                    self.make_load_skill_tool(
+                        defn.skills,
+                        persona=job.persona,
+                        job_id=job.job_id,
+                        investigation_id=investigation_id,
+                        tenant_id=job.tenant_id,
+                    )
+                )
             resume_payload = {
                 "decision": job.payload.get("decision"),
                 "approval_id": job.payload.get("approval_id"),
@@ -408,6 +436,11 @@ class RunWorkerJob:
                 persona=job.persona,
                 session_id=job.resume_checkpoint_ref,
                 resume_payload=resume_payload,
+                sandbox_tools=sandbox_tools,
+                tenant_id=job.tenant_id,
+                investigation_id=investigation_id,
+                profile_id=profile_id,
+                job_id=job.job_id,
             )
             await self._finding_publisher.publish(
                 job=job,

@@ -30,7 +30,18 @@ async def test_run_worker_job_resume_branch_calls_aresume_and_publishes():
 
     assert result.success is True
     assert result.finding == {"summary": "resumed ok"}
-    aresume.assert_awaited_once_with("soc", "worker:soc:job-1", {"decision": "approve", "approval_id": "appr-1"})
+    # sandbox_tools (and related ids) must be forwarded so resume rebuilds with the
+    # same gateway-backed tools as the paused run (§61.4 / §83).
+    aresume.assert_awaited_once_with(
+        "soc",
+        "worker:soc:job-1",
+        {"decision": "approve", "approval_id": "appr-1"},
+        sandbox_tools=[],
+        tenant_id="default",
+        investigation_id="job-1",
+        profile_id="cybersec-soc",
+        job_id="resume-job-1",
+    )
 
 
 @pytest.mark.unit
