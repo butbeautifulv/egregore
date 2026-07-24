@@ -73,9 +73,9 @@ class MinimalReactAgentRunner:
     ) -> list[Any]:
         if sandbox_tools is not None:
             return sandbox_tools
-        from bootstrap.settings import get_settings
-
-        if get_settings().use_tool_gateway:
+        # Use mcp_tool_registry.use_gateway (wired from Settings at registry init) —
+        # do not import bootstrap.settings from cys_core (import-boundary).
+        if mcp_tool_registry.use_gateway:
             if not sandbox_id:
                 raise ValueError(
                     "USE_TOOL_GATEWAY=true requires sandbox_id or sandbox_tools; "

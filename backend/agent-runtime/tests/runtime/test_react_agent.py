@@ -126,23 +126,17 @@ async def test_arun_prefers_sandbox_tools_and_does_not_call_tool_registry(monkey
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_arun_gateway_on_without_sandbox_fails_closed(monkeypatch):
-    from bootstrap.settings import get_settings
-
-    monkeypatch.setenv("USE_TOOL_GATEWAY", "true")
-    get_settings.cache_clear()
     model = _FakeModel([AIMessage(content="should not run")])
     runner = MinimalReactAgentRunner(registry=_FakeRegistry(_defn()), model_connector=_FakeModelConnector(model))
+
+    monkeypatch.setattr("cys_core.runtime.react_agent.mcp_tool_registry.use_gateway", True)
 
     def _boom(*_a, **_k):
         raise AssertionError("tool_registry.resolve must not run when gateway is on without sandbox")
 
     monkeypatch.setattr("cys_core.runtime.react_agent.tool_registry.resolve", _boom)
 
-    try:
-        result = await runner.arun("soc", "hi", session_id="s-gw-no-sbx", sandbox_tools=None)
-    finally:
-        monkeypatch.delenv("USE_TOOL_GATEWAY", raising=False)
-        get_settings.cache_clear()
+    result = await runner.arun("soc", "hi", session_id="s-gw-no-sbx", sandbox_tools=None)
 
     assert "USE_TOOL_GATEWAY" in result["error"]
     assert model.calls == []
@@ -151,12 +145,10 @@ async def test_arun_gateway_on_without_sandbox_fails_closed(monkeypatch):
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_arun_gateway_on_with_sandbox_id_uses_mcp_resolve(monkeypatch):
-    from bootstrap.settings import get_settings
-
-    monkeypatch.setenv("USE_TOOL_GATEWAY", "true")
-    get_settings.cache_clear()
     fake_tool = _FakeTool("mcp_tool", "ok")
     resolved: list[Any] = []
+
+    monkeypatch.setattr("cys_core.runtime.react_agent.mcp_tool_registry.use_gateway", True)
 
     def _fake_resolve(tool_names, sandbox_id, **kwargs):
         resolved.append({"tool_names": tool_names, "sandbox_id": sandbox_id, **kwargs})
@@ -176,19 +168,15 @@ async def test_arun_gateway_on_with_sandbox_id_uses_mcp_resolve(monkeypatch):
     model = _FakeModel([tool_call_response, final_response])
     runner = MinimalReactAgentRunner(registry=_FakeRegistry(_defn()), model_connector=_FakeModelConnector(model))
 
-    try:
-        result = await runner.arun(
-            "soc",
-            "use mcp",
-            session_id="s-gw-sbx",
-            sandbox_tools=None,
-            sandbox_id="sbx-1",
-            job_id="job-1",
-            correlation_id="corr-1",
-        )
-    finally:
-        monkeypatch.delenv("USE_TOOL_GATEWAY", raising=False)
-        get_settings.cache_clear()
+    result = await runner.arun(
+        "soc",
+        "use mcp",
+        session_id="s-gw-sbx",
+        sandbox_tools=None,
+        sandbox_id="sbx-1",
+        job_id="job-1",
+        correlation_id="corr-1",
+    )
 
     assert resolved and resolved[0]["sandbox_id"] == "sbx-1"
     assert resolved[0]["token"] == ""
