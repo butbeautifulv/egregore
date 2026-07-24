@@ -171,7 +171,19 @@ class MinimalReactAgentRunner:
 
         return {"error": "recursion_limit_exceeded"}
 
-    async def aresume(self, name: str, session_id: str, resume: dict[str, Any]) -> dict[str, Any]:
+    async def aresume(
+        self,
+        name: str,
+        session_id: str,
+        resume: dict[str, Any],
+        *,
+        sandbox_tools: list | None = None,
+        tenant_id: str | None = None,
+        investigation_id: str | None = None,
+        profile_id: str | None = None,
+        job_id: str | None = None,
+    ) -> dict[str, Any]:
+        _ = (sandbox_tools, tenant_id, investigation_id, profile_id, job_id)
         return {
             "error": (
                 "MinimalReactAgentRunner does not support HITL resume "

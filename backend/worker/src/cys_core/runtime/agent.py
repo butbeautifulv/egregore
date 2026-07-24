@@ -473,6 +473,9 @@ class AgentRuntime:
         # with catalog defaults bypasses tool-gateway HITL on LangGraph replay
         # (docs/MSP_BACKLOG.md §61.4 / §83 live reject proof).
         defn = self.registry.get(name)
+        # job_id accepted for AgentRunner protocol parity; worker acreate/_build_agent
+        # do not take job_id yet (agent-runtime does). sandbox_tools is the critical fix.
+        _ = job_id
         agent = await self.acreate(
             defn,
             session_id=session_id,
@@ -480,7 +483,6 @@ class AgentRuntime:
             tenant_id=tenant_id or "default",
             investigation_id=investigation_id or "",
             profile_id=profile_id or DEFAULT_PROFILE_ID,
-            job_id=job_id or "",
         )
         schema = schema_registry.get(defn.schema_name)
         config = merge_langchain_config(
