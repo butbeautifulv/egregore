@@ -7595,8 +7595,12 @@ out of scope). Each approve still leaves `AWAITING_APPROVAL` → `running` and e
 
 ### CI (claim by job name only)
 
-Release Gate run on sha `8c84d8b` (workflow run id recorded after green named jobs):
+Release Gate `30090048786` on sha `8c84d8b`:
 
-- `unit-tests (agent-runtime)` / `unit-tests (worker)` — claim when green
-- Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs
+- `unit-tests (agent-runtime)` **success**
+- `unit-tests (worker)` **success**
+- `lint (agent-runtime)` **success**
+
+Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs; named jobs
+above are the claim for this slice.
 
