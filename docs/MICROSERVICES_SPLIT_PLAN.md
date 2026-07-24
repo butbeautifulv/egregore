@@ -56,10 +56,11 @@ agent core behind `agent-runtime` can be swapped for a different implementation 
    routes tools through tool-gateway when `USE_TOOL_GATEWAY` / injected `sandbox_tools` / mcp
    fallback apply, and fail-closes on gateway HITL markers without resume (`§84`) — job-path
    injection already existed; residual was local `tool_registry` bypass + marker handling.
-   `TOOL_HITL_MODE` still defaults to `shadow` — no product flip. UI/dispatcher-split HITL smoke
-   closed via `MSP_BACKLOG.md` §85 (inline `HitlApprovalBlock` + SSE `hitl_resolved` + process-local
-   gateway enforce). **Still open:** default flip (product), react HITL resume/checkpointer,
-   multi-persona/concurrent. `MSP_BACKLOG.md` §35, §58, §59, §61, §83, §84, §85.
+   `TOOL_HITL_MODE` product default is **enforce** (Settings + Helm chart + `.env.example`) via
+   `MSP_BACKLOG.md` §86 — offline overlay was already enforce. UI/dispatcher-split HITL smoke
+   closed via `MSP_BACKLOG.md` §85 (inline `HitlApprovalBlock` + SSE `hitl_resolved`). **Still open:**
+   react HITL resume/checkpointer, multi-persona/concurrent. `MSP_BACKLOG.md` §35, §58, §59, §61,
+   §83, §84, §85, §86.
 3. **Sandbox isolation beyond K8s/Docker** (gVisor `runtimeClassName`, Kata Containers) — documented
    only, zero code. Only after item 1 is stable. `MSP_BACKLOG.md` §22.5.
 
