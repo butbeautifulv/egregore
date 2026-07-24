@@ -134,7 +134,7 @@ env:
   streamAgentTokenStreaming: "false"
   controlMode: ""
   executionBackend: ""
-  toolHitlMode: ""
+  toolHitlMode: "enforce"
   k8sWorkerImage: ""
 
 obs:
