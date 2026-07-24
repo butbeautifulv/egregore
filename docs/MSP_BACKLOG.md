@@ -7468,7 +7468,7 @@ gateway path always races second.
 ### Explicit non-changes
 
 - `TOOL_HITL_MODE` Settings default remains `shadow` (no Helm / `.env.example` flip)
-- MinimalReact→InvokeTool (`§58.1`), multi-persona/concurrent, UI/dispatcher-split HITL smoke: still open
+- MinimalReact→InvokeTool closed in §84; multi-persona/concurrent, UI/dispatcher-split HITL smoke: still open
 - Throwaway harness and `.env` not committed
 
 ### CI (claim by job name only)
