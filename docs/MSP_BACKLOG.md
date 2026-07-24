@@ -7656,8 +7656,12 @@ proved pause/resume with process-local enforce).
 
 ### CI (claim by job name only)
 
-Release Gate run id recorded after green named jobs on this flip:
+Release Gate `30112563127` on sha `5eb6f73` (DoW isolation `8ee9475`):
 
-- `unit-tests (tool-gateway)` / `lint (tool-gateway)` — claim when green
-- Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs
+- `unit-tests (tool-gateway)` **success**
+- `lint (tool-gateway)` **success**
+- `arch-lint (tool-gateway)` **success**
+
+Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs; named jobs
+above are the claim for this slice.
 
