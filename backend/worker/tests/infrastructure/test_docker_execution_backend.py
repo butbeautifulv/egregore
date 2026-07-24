@@ -43,11 +43,12 @@ def _job(job_id: str = "j1") -> WorkerJob:
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_docker_execution_backend_real_round_trip():
-    """Real `docker run` integration test (not mocked) — proves the
-    docker-run/stdin/stdout plumbing DockerExecutionBackend hardcodes
-    (`docker run --rm -i <image> uv run egregore run-sandboxed-job
-    --job-json -`) actually works, using a minimal stand-in image with a fake
-    `uv` shim instead of the full egregore project image."""
+    """Real docker-run integration test (not mocked).
+
+    Proves DockerExecutionBackend's stdin/stdout plumbing against an image with
+    ENTRYPOINT egregore and args run-sandboxed-job --job-json - (same contract
+    as deploy/Dockerfile.agent-runtime), using a minimal stand-in fixture image.
+    """
     backend = DockerExecutionBackend(image=_IMAGE)
     job = _job()
 

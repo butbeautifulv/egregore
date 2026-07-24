@@ -5,11 +5,11 @@ from cys_core.infrastructure.execution.subprocess_backend import SubprocessExecu
 
 
 class DockerExecutionBackend:
-    """Local analog of K8sExecutionBackend via `docker run`, for dev/CI without
+    """Local analog of K8sExecutionBackend via docker run, for dev/CI without
     a real cluster (Phase 3.3, docs/MICROSERVICES_SPLIT_PHASES_DETAIL.md).
 
     Unlike K8s (where the pod's stdout isn't something the Dispatcher can read
-    as simply as a subprocess's), a non-detached `docker run -i ...` forwards
+    as simply as a subprocess's), a non-detached docker run -i ... forwards
     the container's stdin/stdout to the docker CLI process exactly like a
     plain subprocess does — so this reuses SubprocessExecutionBackend's stdin-
     envelope-in/stdout-RunResult-out plumbing wholesale via composition instead
@@ -29,6 +29,9 @@ class DockerExecutionBackend:
         docker_executable: str = "docker",
         extra_run_args: list[str] | None = None,
     ) -> None:
+        # Real agent-runtime image ENTRYPOINT is already egregore
+        # (deploy/Dockerfile.agent-runtime). Args must be the subcommand only —
+        # prefixing "uv run egregore" becomes "egregore uv ..." and fails.
         argv = [
             docker_executable,
             "run",
@@ -36,9 +39,6 @@ class DockerExecutionBackend:
             "-i",
             *(extra_run_args or []),
             image,
-            "uv",
-            "run",
-            "egregore",
             "run-sandboxed-job",
             "--job-json",
             "-",

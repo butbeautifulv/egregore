@@ -8,9 +8,9 @@
 #      exactly like egregore-worker did before the split — dispatch + agent
 #      execution in one process. Default CMD below.
 #   2. As the per-job sandboxed executor for backend/dispatcher's subprocess/
-#      docker/k8s ExecutionBackends: they exec `uv run egregore
-#      run-sandboxed-job --job-json ...` inside this image (or a venv built
-#      from it) — see backend/dispatcher/src/cys_core/infrastructure/execution/
+#      docker ExecutionBackend: `docker run <image> run-sandboxed-job --job-json -`
+#      (ENTRYPOINT is already egregore). K8s/corp uses args against an image
+#      without that ENTRYPOINT (uv run egregore …) — see backend/dispatcher/src/cys_core/infrastructure/execution/
 #      {subprocess,docker,k8s}_backend.py. That's why pyproject.toml exports
 #      both `egregore-agent-runtime` and a bare `egregore` script alias: the
 #      Docker/K8s backends hardcode the latter name (same as worker's own).
