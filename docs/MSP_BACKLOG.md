@@ -7604,3 +7604,99 @@ Release Gate `30090048786` on sha `8c84d8b`:
 Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs; named jobs
 above are the claim for this slice.
 
+## 86. TOOL_HITL_MODE product default → enforce (§1.2 residual) (2026-07-24)
+
+Product flip after live proof (§61 approve, §83 reject/dual, §85 UI/dispatcher). Affects
+**tool-gateway InvokeTool** only — not `TOOL_SCOPE_MODE` / sandbox-token modes.
+
+### What changed
+
+| Artifact | Before | After |
+|----------|--------|-------|
+| [`backend/tool-gateway/.../settings.py`](backend/tool-gateway/src/bootstrap/settings.py) | `default="shadow"` | `default="enforce"` (`7c3b08e`) |
+| [`deploy/helm/egregore/values.yaml`](deploy/helm/egregore/values.yaml) | `toolHitlMode: ""` | `"enforce"` (`20a9108`) |
+| [`backend/tool-gateway/.env.example`](backend/tool-gateway/.env.example) | (absent) | `TOOL_HITL_MODE=enforce` (`08f661a`) |
+| Unit | — | `test_tool_hitl_mode_defaults_to_enforce` (`79c8fc9`) |
+| Meta offline overlay | already `"enforce"` | **zero diff** (`deploy/k8s/cxado-offline/values-egregore-offline.yaml`) |
+
+Escape hatch: `TOOL_HITL_MODE=shadow` (process env) or Helm `env.toolHitlMode: shadow`.
+
+### Blast radius
+
+- Gateway path only. `USE_TOOL_GATEWAY=false` still uses agent-runtime pre-handler HITL.
+- Local `.env` with `TOOL_HITL_MODE=shadow` overrides the new Settings default.
+- MinimalReact + enforce remains fail-closed (no resume) — §84 unchanged.
+- Dual-check / multi-HITL loops — §85 residual unchanged.
+
+### Verify
+
+```bash
+cd backend/tool-gateway && env -u TOOL_HITL_MODE uv run python -c \
+  'from bootstrap.settings import Settings; print(Settings().tool_hitl_mode)'
+# → enforce
+```
+
+Optional live smoke skipped (unit + Settings print suffice for *default* acceptance; §85 already
+proved pause/resume with process-local enforce).
+
+### Explicit non-changes / still open
+
+- `TOOL_SCOPE_MODE` still `shadow` by default
+- React HITL resume/checkpointer; multi-persona/concurrent HITL
+- `AGENT_RUNNER_IMPL` default remains `langgraph`
+
+### CI (claim by job name only)
+
+Release Gate run id recorded after green named jobs on this flip:
+
+- `unit-tests (tool-gateway)` / `lint (tool-gateway)` — claim when green
+- Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs
+
+## 86. TOOL_HITL_MODE product default → enforce (§1.2 residual) (2026-07-24)
+
+Product flip after live proof (§61 approve, §83 reject/dual, §85 UI/dispatcher). Affects
+**tool-gateway InvokeTool** only — not `TOOL_SCOPE_MODE` / sandbox-token modes.
+
+### What changed
+
+| Artifact | Before | After |
+|----------|--------|-------|
+| [`backend/tool-gateway/.../settings.py`](backend/tool-gateway/src/bootstrap/settings.py) | `default="shadow"` | `default="enforce"` (`7c3b08e`) |
+| [`deploy/helm/egregore/values.yaml`](deploy/helm/egregore/values.yaml) | `toolHitlMode: ""` | `"enforce"` (`20a9108`) |
+| [`backend/tool-gateway/.env.example`](backend/tool-gateway/.env.example) | (absent) | `TOOL_HITL_MODE=enforce` (`08f661a`) |
+| Unit | — | `test_tool_hitl_mode_defaults_to_enforce` (`79c8fc9`) |
+| Meta offline overlay | already `"enforce"` | **zero diff** (`deploy/k8s/cxado-offline/values-egregore-offline.yaml`) |
+
+Escape hatch: `TOOL_HITL_MODE=shadow` (process env) or Helm `env.toolHitlMode: shadow`.
+
+### Blast radius
+
+- Gateway path only. `USE_TOOL_GATEWAY=false` still uses agent-runtime pre-handler HITL.
+- Local `.env` with `TOOL_HITL_MODE=shadow` overrides the new Settings default.
+- MinimalReact + enforce remains fail-closed (no resume) — §84 unchanged.
+- Dual-check / multi-HITL loops — §85 residual unchanged.
+
+### Verify
+
+```bash
+cd backend/tool-gateway && env -u TOOL_HITL_MODE uv run python -c \
+  'from bootstrap.settings import Settings; print(Settings().tool_hitl_mode)'
+# → enforce
+```
+
+Optional live smoke skipped (unit + Settings print suffice for *default* acceptance; §85 already
+proved pause/resume with process-local enforce).
+
+### Explicit non-changes / still open
+
+- `TOOL_SCOPE_MODE` still `shadow` by default
+- React HITL resume/checkpointer; multi-persona/concurrent HITL
+- `AGENT_RUNNER_IMPL` default remains `langgraph`
+
+### CI (claim by job name only)
+
+Release Gate run id recorded after green named jobs on this flip:
+
+- `unit-tests (tool-gateway)` / `lint (tool-gateway)` — claim when green
+- Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs
+
