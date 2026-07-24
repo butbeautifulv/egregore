@@ -19,7 +19,13 @@ def test_gateway_blocks_high_risk_tool_chain(monkeypatch):
     monkeypatch.setattr(
         container_mod,
         "get_settings",
-        lambda: Settings().model_copy(update={"max_high_risk_tool_chain_depth": 1}),
+        lambda: Settings().model_copy(
+            update={
+                "max_high_risk_tool_chain_depth": 1,
+                # Isolate DoW chain-depth from product HITL default (MSP §86 enforce).
+                "tool_hitl_mode": "shadow",
+            }
+        ),
     )
 
     client = GatewayTestClient()
