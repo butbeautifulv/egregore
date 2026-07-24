@@ -7156,11 +7156,11 @@ Final Release Gate (`30036730848`) on `feature/microservice-refactoring`: `relea
 trivy-image`, is the pre-existing, already-tracked blocker from `§74`/plan `§1` item 1 — unrelated
 to this feature, not touched.
 
-**Still open**: `CONSULTANT_TWO_PHASE_GRAPH` remains `false` by default everywhere (correct — this
-was a CI-greenness fix, not a rollout decision). The rest of the uncommitted pile (middleware
-`tool_call_id_from_mapping` refactor, `web_ui` SSE work, `model_gateway_url`/`model_provider`
-settings, `planner_default_post_processors` default change) is still exactly where the user left
-it — none of it was touched across any of these three commits.
+**Defaults**: `CONSULTANT_TWO_PHASE_GRAPH` remains `false` by default everywhere (correct — §77
+was a CI-greenness fix, not a rollout decision). Dev local enable + live proof: **§82**. The rest of
+the uncommitted pile (middleware `tool_call_id_from_mapping` refactor, `web_ui` SSE work,
+`model_gateway_url`/`model_provider` settings, `planner_default_post_processors` default change) is
+still exactly where the user left it — none of it was touched across the §77 commits.
 
 ## 78. Continued §48.4's ~30-site sweep: 2 more candidates traced, 1 confirmed safe, 1 real latent risk found not currently reachable (2026-07-23)
 
@@ -7364,3 +7364,48 @@ Evidence in Redis egress (not only dispatcher stdout):
 
 Helm docker.sock path; putting the CLI image into `container-scan`/`sign`; flipping HITL /
 consultant flags; gVisor/Kata.
+
+## 82. Consultant two-phase graph — local flag on + live subprocess proof (2026-07-24)
+
+Closes the open enablement step from §77 / plan Consultant section: **do not** flip Settings,
+`.env.example`, Helm, or k3s defaults to `true`. Prove with local `backend/agent-runtime/.env`
+`CONSULTANT_TWO_PHASE_GRAPH=true` (never committed) and a real consultant job on the subprocess
+split path.
+
+### CI (unit-tests only, by job name)
+
+- Release Gate `30079389649` on HEAD `932fcc8` (pre-docs):
+  - `unit-tests (worker)` **success**
+  - `unit-tests (agent-runtime)` **success**
+- Earlier green reference on nearby sha: `30078757413` (`a7af512`) same two jobs **success**.
+
+### Live path
+
+- Infra: `deploy-postgres-1` / `deploy-redis-1` healthy; migrate at head.
+- Daemon: `EXECUTION_BACKEND=subprocess` + `AGENT_RUNTIME_PYTHON_EXECUTABLE` → agent-runtime venv
+  (same contract as `scripts/dev-dispatcher-split.sh`). Child inherits LLM keys from
+  `deploy/.secrets/egregore-local.env`.
+- Enqueue: direct `WorkerJob(persona="consultant")` via `Container().get_job_queue().enqueue(...)`
+  — **not** planner `signals.advisory` routing.
+
+### Evidence (acceptance)
+
+| Item | Value |
+|------|-------|
+| `job_id` | `consultant-2p-e3426092` |
+| `correlation_id` | `corr-2p-56d07626` |
+| Graph entry | child log `event=consultant_graph_enabled` (`cys_core.runtime.consultant_graph`) |
+| Terminal | Redis `cys:engagement:egress:default:corr-2p-56d07626` → `job_finished` with `success: true` |
+| Stretch | `consultant_research_partial` → synthesize path observed (research recursion hit then synthesize) |
+
+First attempt (`consultant-2p-c720164c`) hit DeepSeek v4-flash thinking-mode
+`reasoning_content must be passed back` (`success: false`) — not auth-fail, but not acceptance.
+Re-ran with process env `LLM_MODEL=deepseek/deepseek-chat` (local only; `.env` files unchanged /
+uncommitted) and got `success: true`.
+
+### Explicit non-changes
+
+- Settings default `consultant_two_phase_graph=false`
+- Three package `.env.example` values stay `false` (comment only — local enable after CI green)
+- Helm / k3s / docker-execution path for this persona: untouched
+- Flag-off A/B proof: skipped (flag-on-only by design)

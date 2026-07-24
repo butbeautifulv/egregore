@@ -153,14 +153,14 @@ agent core behind `agent-runtime` can be swapped for a different implementation 
 - **Agent-session self-looping** — event-gated self-continuation for egregore's own SOC personas,
   mirroring Claude Code's `/loop`. `MSP_BACKLOG.md` §28.
 
-### Consultant two-phase LangGraph (landed, flag off)
+### Consultant two-phase LangGraph (landed, live-proven in dev, flag off)
 - **Fixes `GRAPH_RECURSION_LIMIT` on consultant advisory jobs** — new `research`/`synthesize`
   two-node graph so tool use and structured-output emission never compete in one ReAct loop. ADR:
   `docs/adr/consultant-two-phase-graph.md`. Committed and Release-Gate-green
   (`a733954`/`27a053e`/`efd3306`/`cbc2de4`) in worker/dispatcher/agent-runtime as applicable; flag
-  `CONSULTANT_TWO_PHASE_GRAPH` defaults `false`. Needs: flip the flag in dev now that
-  `tests/runtime/test_consultant_graph.py` etc. run green in CI, then a real live run.
-  `MSP_BACKLOG.md` §77.
+  `CONSULTANT_TWO_PHASE_GRAPH` defaults `false` (Settings / `.env.example` / Helm / k3s untouched).
+  Live-proven in dev via `scripts/dev-dispatcher-split.sh` (`EXECUTION_BACKEND=subprocess`) with
+  local `backend/agent-runtime/.env` flag on — see `MSP_BACKLOG.md` §82 (evidence) and §77 (feature).
 
 ---
 
