@@ -425,10 +425,11 @@ class MinimalReactAgentRunner:
         messages = deserialize_messages(list(blob.get("messages") or []))
         pending = dict(blob.get("pending_call") or {})
         tool_name = str(pending.get("name") or blob.get("tool_name") or "")
-        tool_args = pending.get("args") if isinstance(pending.get("args"), dict) else {}
+        raw_args = pending.get("args")
+        tool_args: dict[str, Any] = dict(raw_args) if isinstance(raw_args, dict) else {}
         override_args = resume.get("tool_args")
         if isinstance(override_args, dict) and override_args:
-            tool_args = override_args
+            tool_args = dict(override_args)
         tool_call_id = str(pending.get("id") or "")
 
         tool = tools_by_name.get(tool_name)
