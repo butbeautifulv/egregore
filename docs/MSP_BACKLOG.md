@@ -7409,3 +7409,78 @@ uncommitted) and got `success: true`.
 - Three package `.env.example` values stay `false` (comment only — local enable after CI green)
 - Helm / k3s / docker-execution path for this persona: untouched
 - Flag-off A/B proof: skipped (flag-on-only by design)
+
+## 83. HITL reject live proof + dual-check lived (§61.4 gaps) (2026-07-24)
+
+Closes §61.4 gap #1 (reject live) and gap #2 (both `SecurityMiddleware` checks active live).
+Process-local `TOOL_HITL_MODE=enforce` on tool-gateway only — **Settings / Helm / `.env.example`
+default stays `shadow`**. Throwaway harness (not committed); path = `AgentRuntime.arun` /
+`aresume` (mirror §61), not dispatcher-split / UI chat HITL.
+
+### Setup
+
+| Item | Value |
+|------|-------|
+| Infra | `deploy/docker-compose.yml` postgres + redis; migrate at head |
+| Gateway | `127.0.0.1:8092`, `TOOL_HITL_MODE=enforce`, `AUTH_ENABLED=false` |
+| Runtime | `STAGE=staging` (required — `dev` fails closed without `interrupt()`), `USE_TOOL_GATEWAY=true`, `LLM_MODEL=deepseek/deepseek-chat` (process env) |
+| Persona / tool | `gaia_solver` + `python_sandbox` via `sandbox_tools=mcp_tool_registry.resolve(...)` |
+| P1 isolation | Monkeypatch `SecurityMiddleware._await_hitl_if_needed` → no-op (gateway path only) |
+| P2 dual | Same stack **without** the stub |
+
+### Bug found on first reject attempt (P1.4)
+
+First reject "succeeded" (model said rejected) but `python_sandbox` still executed: `AgentRuntime.aresume`
+called `acreate` **without** `sandbox_tools`, so LangGraph replay rebuilt with local catalog tools and
+bypassed tool-gateway HITL. Production `_execute_resume` created a sandbox but never forwarded tools
+either.
+
+**Fix** (`a5800c1`): `aresume` / `WorkerAgentExecutor.resume` / `_execute_resume` accept and forward
+`sandbox_tools` (+ tenant/investigation/profile/job ids). Synced across agent-runtime / worker /
+dispatcher / api / tool-gateway protocol copies. Unit guard:
+`tests/worker/test_hitl_resume_dispatch.py` asserts kwargs on resume.
+
+### P1 reject evidence (gateway path, stub on)
+
+| Item | Value |
+|------|-------|
+| `session_id` | `hitl-reject-1784884284-922b0541` |
+| `approval_id` | `appr-55c797c8c6d2` |
+| `sandbox_id` | `sbx-5bd88dfd5093` |
+| Outcome | Reasoning: tool "rejected by the human reviewer"; reply may still state `42` from model knowledge |
+| Gateway after reject | No invoke with `approval_token`; only `tool_gateway_sandbox_token_violation_shadow` on the pre-interrupt refuse (same shape as §61 approve before token) |
+| Pending | Cleared / resume completed fail-closed for the tool call (no successful sandbox exec) |
+
+### P2 dual-check lived (no stub)
+
+| Item | Value |
+|------|-------|
+| `session_id` | `hitl-reject-1784884314-4902a326` |
+| `approval_id` | `appr-dcaab5f8e31a` |
+| `sandbox_id` | `sbx-17c2b946f219` |
+| **Which check paused** | **pre-handler** — sandbox id never appeared in gateway logs (`/tmp/hitl-dual-gateway.log` empty); high-risk local classify won before gateway path |
+| Reject | Still fail-closed with `sandbox_tools` on `aresume` |
+
+Honest note: dual-check observed as **pre-handler only** under shipped default classify for this
+tool — still closes §61.4 "both active" as lived experience of default ordering, not a claim that
+gateway path always races second.
+
+### Explicit non-changes
+
+- `TOOL_HITL_MODE` Settings default remains `shadow` (no Helm / `.env.example` flip)
+- MinimalReact→InvokeTool (`§58.1`), multi-persona/concurrent, UI/dispatcher-split HITL smoke: still open
+- Throwaway harness and `.env` not committed
+
+### CI (claim by job name only)
+
+Release Gate `30082622143` on fix sha `7571e3f` (follow-ups `a5800c1` → `b289be6` → clean react):
+
+- `unit-tests (agent-runtime)` **success**
+- `unit-tests (worker)` **success**
+- `unit-tests (tool-gateway)` **success**
+- `unit-tests (dispatcher)` **success**
+- `lint (agent-runtime)` **success** (Protocol/`aresume` alignment)
+
+Do not claim aggregate `release-gate` here if other unrelated WIP on the branch fails other jobs;
+named jobs above are the claim for this slice.
+
