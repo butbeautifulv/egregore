@@ -7651,7 +7651,7 @@ proved pause/resume with process-local enforce).
 ### Explicit non-changes / still open
 
 - `TOOL_SCOPE_MODE` still `shadow` by default
-- React HITL resume/checkpointer; multi-persona/concurrent HITL
+- Multi-persona/concurrent HITL (react resume → §87)
 - `AGENT_RUNNER_IMPL` default remains `langgraph`
 
 ### CI (claim by job name only)
@@ -7664,4 +7664,51 @@ Release Gate `30112563127` on sha `5eb6f73` (DoW isolation `8ee9475`):
 
 Do not claim aggregate `release-gate` if unrelated branch WIP fails other jobs; named jobs
 above are the claim for this slice.
+
+## 87. MinimalReact HITL pause/resume (MSP §1.2 residual) (2026-07-24)
+
+Closes the §84 fail-closed gap: `AGENT_RUNNER_IMPL=react` can pause → approve → continue
+using the same job HITL store / `ResumeHitlJob` path as LangGraph. Default runner stays
+`langgraph`.
+
+### Design
+
+| Piece | Choice |
+|-------|--------|
+| Job HITL | `build_hitl_preview` + `register_hitl_pause` (no new HTTP API) |
+| Checkpoint | `ReactHitlCheckpoint` protocol; `InMemory` (tests); `Redis` key `react_hitl:{session_id}` (subprocess-safe) |
+| Order | **save ckpt → then register pause** (no orphan AWAITING without blob) |
+| Persona gate | Pause before `tool.ainvoke` |
+| Gateway gate | After `parse_hitl_marker`; store `approval_token`; resume uses `use_approval_token` |
+| Dual-check | Post-approve marker → re-pause (not fail-close string) |
+| Reject | Clear ckpt; error; no tool (`ResumeHitlJob` reject still `mark_failed` without enqueue) |
+
+Code: [`react_hitl_checkpoint.py`](backend/agent-runtime/src/cys_core/runtime/react_hitl_checkpoint.py),
+[`react_agent.py`](backend/agent-runtime/src/cys_core/runtime/react_agent.py) (+ worker twins);
+`_execute_resume` passes `tool_args` for edit/approve (agent-runtime / worker / dispatcher).
+Commit: `89b3b38`.
+
+### Evidence (units)
+
+```bash
+cd backend/agent-runtime && uv run pytest tests/runtime/test_react_agent.py \
+  tests/runtime/test_react_hitl_checkpoint.py -q
+# 16 passed (pause persona/gateway, aresume approve/reject, Redis round-trip when available)
+```
+
+Live LLM dispatcher-split smoke deferred this session (stack down); mechanism covered by units
++ Redis checkpoint against local compose Redis. Re-prove anytime with process-local
+`AGENT_RUNNER_IMPL=react` (see DEVELOPMENT §6).
+
+### Explicit non-changes / still open
+
+- Default `AGENT_RUNNER_IMPL=langgraph`
+- Multi-persona / concurrent HITL
+- Full LangGraph middleware / checkpointer parity on MinimalReact
+
+### CI (claim by job name only)
+
+Release Gate run id recorded after green named jobs:
+
+- `unit-tests (agent-runtime)` / `unit-tests (worker)` / `lint (agent-runtime)` — claim when green
 
