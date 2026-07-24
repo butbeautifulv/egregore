@@ -54,7 +54,8 @@ services:
   dispatcher:
     build:
       context: ..
-      dockerfile: deploy/Dockerfile.dispatcher
+      # CLI variant — default deploy/Dockerfile.dispatcher has no Docker client (SCA).
+      dockerfile: deploy/Dockerfile.dispatcher.docker-execution
     image: cxado/egregore-dispatcher:docker-execution
     entrypoint: ["/app/dispatcher/.venv/bin/egregore-dispatcher"]
     command: ["worker", "--daemon", "--idle-timeout", "0"]
