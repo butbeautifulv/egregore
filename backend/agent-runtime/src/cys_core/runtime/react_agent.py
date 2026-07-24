@@ -16,6 +16,7 @@ from cys_core.domain.security.prompt_context import REFUSAL_MESSAGE
 from cys_core.domain.workers.job_budget import JobBudgetExceeded, JobBudgetTracker
 from cys_core.llm import get_model_connector
 from cys_core.registry.agents import get_agent_registry
+from cys_core.registry.mcp_tools import mcp_tool_registry, parse_hitl_marker
 from cys_core.registry.schemas import schema_registry
 from cys_core.registry.tools import tool_registry
 
@@ -26,25 +27,24 @@ class MinimalReactAgentRunner:
     """Second `AgentRunner` implementation (`cys_core.application.ports.agent_runner.AgentRunner`)
     — proves `AGENT_RUNNER_IMPL`/`configure_agent_runner`'s registry actually lets the agent
     *core* be swapped, not just described (docs/MICROSERVICES_SPLIT_PLAN.md §1 item 2,
-    MSP_BACKLOG.md §52.3). Deliberately minimal per that decision: no LangGraph, no
+    MSP_BACKLOG.md §52.3 / §84). Deliberately minimal per that decision: no LangGraph, no
     checkpointer/graph state, no middleware stack (`AgentRuntime._build_middleware`'s
     Scope/ToolDedup/ToolLadder/FollowUp/SGR/ContextSummary/HITL-interrupt middleware) — just a
     hand-written call-model -> maybe-call-tools -> repeat loop, so the seam is proven with zero
     new framework lock-in.
 
     Still routes every model call through the same swappable `ModelConnector`
-    (litellm/model-gateway) and every tool call through the same `tool_registry` (tool-gateway
-    PEP, when configured) `AgentRuntime` uses, and still applies the same input sanitizer /
-    output guardrails / job-budget tracker — per this project's "switch core to any agent, inside
-    a safe system" goal, that security perimeter is meant to live in those shared layers (and one
-    level further out, in dispatcher/tool-gateway/model-gateway), not in LangGraph-specific
-    middleware, so it isn't lost just because this implementation skips the middleware stack.
+    (litellm/model-gateway). Tool calls go through injected `sandbox_tools` (job path:
+    `mcp_tool_registry` wrappers → tool-gateway `InvokeTool`) or, when `USE_TOOL_GATEWAY` is on
+    and `sandbox_id` is set, resolve via `mcp_tool_registry` themselves. With gateway off,
+    falls back to local `tool_registry`. Gateway on without `sandbox_tools`/`sandbox_id` fails
+    closed (no silent local bypass). Same input sanitizer / output guardrails / job-budget
+    tracker as `AgentRuntime`.
 
     Does NOT support HITL resume (`aresume` always returns an error) — there is no
-    interrupt/checkpointer mechanism here to pause on. If a job's persona has any
-    `hitl_tools` configured, a tool call matching one is refused outright rather than either
-    silently auto-approved or left to block forever — the honest, safe failure mode until the
-    cross-process HITL redesign (§1 item 3 / MSP_BACKLOG.md §35) exists.
+    interrupt/checkpointer mechanism here to pause on. Persona `hitl_tools` and gateway
+    `hitl_required` markers (via `parse_hitl_marker`) are refused outright rather than
+    silently auto-approved or left to block forever.
     """
 
     def __init__(
@@ -60,9 +60,37 @@ class MinimalReactAgentRunner:
         self._guardrails = get_output_guardrails()
         self._max_iterations = max_iterations
 
-    def _resolve_tools(self, defn, profile_id: str, sandbox_tools: list[Any] | None) -> list[Any]:
+    def _resolve_tools(
+        self,
+        defn,
+        profile_id: str,
+        sandbox_tools: list[Any] | None,
+        *,
+        name: str,
+        sandbox_id: str | None,
+        job_id: str | None,
+        correlation_id: str | None,
+    ) -> list[Any]:
         if sandbox_tools is not None:
             return sandbox_tools
+        from bootstrap.settings import get_settings
+
+        if get_settings().use_tool_gateway:
+            if not sandbox_id:
+                raise ValueError(
+                    "USE_TOOL_GATEWAY=true requires sandbox_id or sandbox_tools; "
+                    "refusing local tool_registry bypass (docs/MSP_BACKLOG.md §84)"
+                )
+            tool_names = resolve_agent_tool_names(defn, profile_id)
+            return mcp_tool_registry.resolve(
+                tool_names,
+                sandbox_id,
+                persona=name,
+                job_id=job_id or "",
+                correlation_id=correlation_id or "",
+                profile_id=profile_id,
+                token="",
+            )
         tool_names = resolve_agent_tool_names(defn, profile_id)
         return tool_registry.resolve(tool_names, profile_id=profile_id)
 
@@ -97,6 +125,7 @@ class MinimalReactAgentRunner:
         recursion_limit: int | None = None,
         profile_id: str | None = None,
     ) -> dict[str, Any]:
+        _ = (event_id, tenant_id, investigation_id, stream_context)
         defn = self._registry.get(name)
         sid = session_id or f"agent-{name}"
         try:
@@ -105,7 +134,18 @@ class MinimalReactAgentRunner:
             return {"error": REFUSAL_MESSAGE}
 
         resolved_profile_id = profile_id or DEFAULT_PROFILE_ID
-        tools = self._resolve_tools(defn, resolved_profile_id, sandbox_tools)
+        try:
+            tools = self._resolve_tools(
+                defn,
+                resolved_profile_id,
+                sandbox_tools,
+                name=name,
+                sandbox_id=sandbox_id,
+                job_id=job_id,
+                correlation_id=correlation_id,
+            )
+        except ValueError as exc:
+            return {"error": str(exc)}
         tools_by_name = {tool.name: tool for tool in tools}
         hitl_gated = {tool_name for tool_name, gated in (defn.hitl_tools or {}).items() if gated}
 
@@ -144,6 +184,13 @@ class MinimalReactAgentRunner:
                             content = result
                         else:
                             content = json.dumps(result, ensure_ascii=False, default=str)
+                    if parse_hitl_marker(content):
+                        return {
+                            "error": (
+                                f"tool '{tool_name}' requires human approval; "
+                                "MinimalReactAgentRunner does not support HITL resume"
+                            )
+                        }
                     messages.append(ToolMessage(content=content, tool_call_id=call.get("id", "")))
                     JobBudgetTracker.record_tokens(sid, JobBudgetTracker.estimate_tokens(content))
         except JobBudgetExceeded as exc:

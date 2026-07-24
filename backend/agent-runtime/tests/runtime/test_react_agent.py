@@ -99,6 +99,130 @@ async def test_arun_executes_a_tool_call_and_feeds_result_back():
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_arun_prefers_sandbox_tools_and_does_not_call_tool_registry(monkeypatch):
+    """Injected sandbox_tools (job-path MCP wrappers) must be used as-is — never
+    fall through to local tool_registry.resolve (MSP §58.1 / §84)."""
+    tool = _FakeTool("gateway_shaped", "from-wrapper")
+    tool_call_response = AIMessage(
+        content="",
+        tool_calls=[{"name": "gateway_shaped", "args": {"x": 1}, "id": "call_1"}],
+    )
+    final_response = AIMessage(content="done")
+    model = _FakeModel([tool_call_response, final_response])
+    runner = MinimalReactAgentRunner(registry=_FakeRegistry(_defn()), model_connector=_FakeModelConnector(model))
+
+    def _boom(*_a, **_k):
+        raise AssertionError("tool_registry.resolve must not be called when sandbox_tools is provided")
+
+    monkeypatch.setattr("cys_core.runtime.react_agent.tool_registry.resolve", _boom)
+
+    result = await runner.arun("soc", "use injected tool", session_id="s-inject", sandbox_tools=[tool])
+
+    assert tool.invocations == [{"x": 1}]
+    assert result == {"raw_response": "done"}
+    assert model.bound_tools == [tool]
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_arun_gateway_on_without_sandbox_fails_closed(monkeypatch):
+    from bootstrap.settings import get_settings
+
+    monkeypatch.setenv("USE_TOOL_GATEWAY", "true")
+    get_settings.cache_clear()
+    model = _FakeModel([AIMessage(content="should not run")])
+    runner = MinimalReactAgentRunner(registry=_FakeRegistry(_defn()), model_connector=_FakeModelConnector(model))
+
+    def _boom(*_a, **_k):
+        raise AssertionError("tool_registry.resolve must not run when gateway is on without sandbox")
+
+    monkeypatch.setattr("cys_core.runtime.react_agent.tool_registry.resolve", _boom)
+
+    try:
+        result = await runner.arun("soc", "hi", session_id="s-gw-no-sbx", sandbox_tools=None)
+    finally:
+        monkeypatch.delenv("USE_TOOL_GATEWAY", raising=False)
+        get_settings.cache_clear()
+
+    assert "USE_TOOL_GATEWAY" in result["error"]
+    assert model.calls == []
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_arun_gateway_on_with_sandbox_id_uses_mcp_resolve(monkeypatch):
+    from bootstrap.settings import get_settings
+
+    monkeypatch.setenv("USE_TOOL_GATEWAY", "true")
+    get_settings.cache_clear()
+    fake_tool = _FakeTool("mcp_tool", "ok")
+    resolved: list[Any] = []
+
+    def _fake_resolve(tool_names, sandbox_id, **kwargs):
+        resolved.append({"tool_names": tool_names, "sandbox_id": sandbox_id, **kwargs})
+        return [fake_tool]
+
+    monkeypatch.setattr("cys_core.runtime.react_agent.mcp_tool_registry.resolve", _fake_resolve)
+    monkeypatch.setattr(
+        "cys_core.runtime.react_agent.resolve_agent_tool_names",
+        lambda defn, profile_id: ["mcp_tool"],
+    )
+
+    tool_call_response = AIMessage(
+        content="",
+        tool_calls=[{"name": "mcp_tool", "args": {}, "id": "call_1"}],
+    )
+    final_response = AIMessage(content="done")
+    model = _FakeModel([tool_call_response, final_response])
+    runner = MinimalReactAgentRunner(registry=_FakeRegistry(_defn()), model_connector=_FakeModelConnector(model))
+
+    try:
+        result = await runner.arun(
+            "soc",
+            "use mcp",
+            session_id="s-gw-sbx",
+            sandbox_tools=None,
+            sandbox_id="sbx-1",
+            job_id="job-1",
+            correlation_id="corr-1",
+        )
+    finally:
+        monkeypatch.delenv("USE_TOOL_GATEWAY", raising=False)
+        get_settings.cache_clear()
+
+    assert resolved and resolved[0]["sandbox_id"] == "sbx-1"
+    assert resolved[0]["token"] == ""
+    assert fake_tool.invocations == [{}]
+    assert result == {"raw_response": "done"}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_arun_gateway_hitl_marker_fails_closed_without_feeding_model():
+    from cys_core.registry.mcp_tools import HITL_MARKER_KEY
+
+    marker = json.dumps(
+        {HITL_MARKER_KEY: True, "tool_name": "python_sandbox", "risk_level": "high", "approval_token": "t"},
+        ensure_ascii=False,
+    )
+    tool = _FakeTool("python_sandbox", marker)
+    tool_call_response = AIMessage(
+        content="",
+        tool_calls=[{"name": "python_sandbox", "args": {"code": "1"}, "id": "call_1"}],
+    )
+    model = _FakeModel([tool_call_response])
+    runner = MinimalReactAgentRunner(registry=_FakeRegistry(_defn()), model_connector=_FakeModelConnector(model))
+
+    result = await runner.arun("soc", "run code", session_id="s-marker", sandbox_tools=[tool])
+
+    assert "requires human approval" in result["error"]
+    assert "does not support HITL resume" in result["error"]
+    assert tool.invocations == [{"code": "1"}]
+    assert len(model.calls) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_arun_refuses_hitl_gated_tool_call_instead_of_executing_it():
     tool = _FakeTool("dangerous_action", "should never run")
     tool_call_response = AIMessage(
