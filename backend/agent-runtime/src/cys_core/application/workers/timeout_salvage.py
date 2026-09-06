@@ -21,6 +21,7 @@ _LADDER_BLOCK_MARKERS = (
     "already completed",
     "SIEM/Veil ladder complete",
     "Consultant ladder complete",
+    "Consultant research complete",
     "Emit SocFinding JSON",
     "Emit ConsultantFinding JSON",
     "Emit the persona finding JSON",

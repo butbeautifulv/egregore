@@ -1,6 +1,7 @@
 import { memo } from "react"
 
 import { FindingContent } from "@/components/engagement/finding-content"
+import { MarkdownContent } from "@/components/engagement/markdown-content"
 import { JsonPayloadView } from "@/components/json-payload-view"
 import { PlannerPlanView } from "@/components/planner-plan-view"
 import {
@@ -74,15 +75,9 @@ export const ChatBubble = memo(function ChatBubble({
   }
 
   return (
-    <p
-      className={cn(
-        "text-sm leading-7 whitespace-pre-wrap",
-        streaming && "text-foreground/90",
-        isError && "text-destructive",
-      )}
-    >
-      {text}
+    <>
+      <MarkdownContent className={isError ? "text-destructive" : undefined}>{text}</MarkdownContent>
       {streaming ? <span className="animate-pulse">▍</span> : null}
-    </p>
+    </>
   )
 })

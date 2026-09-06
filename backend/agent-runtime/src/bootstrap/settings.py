@@ -642,7 +642,7 @@ class Settings(BaseSettings):
         default="", validation_alias="PERSONA_BUDGETS_OVERRIDES_JSON"
     )
     planner_default_post_processors: str = Field(
-        default="advisory_consultant_fallback,staged_soc_intel_for_incident",
+        default="advisory_consultant_fallback",
         validation_alias="PLANNER_DEFAULT_POST_PROCESSORS",
     )
     default_persona_max_tool_calls: int = Field(

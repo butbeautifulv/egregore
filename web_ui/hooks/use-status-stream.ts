@@ -3,20 +3,10 @@
 import { useEffect, useRef, useState } from "react"
 
 import { createApiConnectTimeout, mergeAbortSignals, statusStreamUrl, streamRequestHeaders } from "@/lib/api-client"
+import { INITIAL_SSE_BACKOFF_MS, MAX_SSE_BACKOFF_MS, readSseBody } from "@/lib/sse"
 import type { StatusStreamEvent } from "@/lib/types"
 
-const INITIAL_BACKOFF_MS = 1000
-const MAX_BACKOFF_MS = 30000
-
 export type StreamStatus = "connecting" | "open" | "closed" | "error"
-
-function parseSseChunk(chunk: string, onData: (data: string) => void) {
-  for (const line of chunk.split("\n")) {
-    if (line.startsWith("data:")) {
-      onData(line.slice(5).trim())
-    }
-  }
-}
 
 export function useStatusStream(onEvent?: (event: StatusStreamEvent) => void) {
   const [events, setEvents] = useState<StatusStreamEvent[]>([])
@@ -29,7 +19,7 @@ export function useStatusStream(onEvent?: (event: StatusStreamEvent) => void) {
 
   useEffect(() => {
     let cancelled = false
-    let backoff = INITIAL_BACKOFF_MS
+    let backoff = INITIAL_SSE_BACKOFF_MS
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
     let abortController: AbortController | null = null
 
@@ -58,41 +48,26 @@ export function useStatusStream(onEvent?: (event: StatusStreamEvent) => void) {
           throw new Error(`SSE HTTP ${response.status}`)
         }
 
-        backoff = INITIAL_BACKOFF_MS
+        backoff = INITIAL_SSE_BACKOFF_MS
         setStatus("open")
 
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ""
-
-        while (!cancelled) {
-          const { done, value } = await reader.read()
-          if (done) {
-            break
-          }
-          buffer += decoder.decode(value, { stream: true })
-          const parts = buffer.split("\n\n")
-          buffer = parts.pop() ?? ""
-          for (const part of parts) {
-            parseSseChunk(part, (data) => {
-              try {
-                const parsed = JSON.parse(data) as StatusStreamEvent
-                if (parsed.kind === "heartbeat") {
-                  return
-                }
-                setEvents((current) => [...current.slice(-199), parsed])
-                onEventRef.current?.(parsed)
-              } catch {
-                // ignore malformed payloads
-              }
-            })
-          }
-        }
+        await readSseBody(response.body, {
+          onFrame: ({ data }) => {
+            try {
+              const parsed = JSON.parse(data) as StatusStreamEvent
+              if (parsed.kind === "heartbeat") return
+              setEvents((current) => [...current.slice(-199), parsed])
+              onEventRef.current?.(parsed)
+            } catch {
+              // ignore malformed payloads
+            }
+          },
+        })
 
         if (!cancelled) {
           setStatus("error")
           reconnectTimer = setTimeout(() => {
-            backoff = Math.min(backoff * 2, MAX_BACKOFF_MS)
+            backoff = Math.min(backoff * 2, MAX_SSE_BACKOFF_MS)
             void connect()
           }, backoff)
         }
@@ -103,7 +78,7 @@ export function useStatusStream(onEvent?: (event: StatusStreamEvent) => void) {
         }
         setStatus("error")
         reconnectTimer = setTimeout(() => {
-          backoff = Math.min(backoff * 2, MAX_BACKOFF_MS)
+          backoff = Math.min(backoff * 2, MAX_SSE_BACKOFF_MS)
           void connect()
         }, backoff)
       }

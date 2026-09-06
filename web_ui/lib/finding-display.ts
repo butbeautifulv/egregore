@@ -121,6 +121,43 @@ export function mergeFindingContext(
   return merged
 }
 
+const CONSULTANT_PROSE_PERSONAS = new Set(["consultant", "initial_qa", "follow_up_qa"])
+
+export function isConsultantProsePersona(persona?: string): boolean {
+  if (!persona) return false
+  return CONSULTANT_PROSE_PERSONAS.has(persona)
+}
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+}
+
+/** Markdown prose for consultant QA findings (summary, recommendations, raw_response). */
+export function findingToMarkdownProse(
+  finding: Record<string, unknown>,
+  persona?: string,
+): string {
+  if (!isConsultantProsePersona(persona)) return ""
+  const data = findingBody(finding.finding ?? finding)
+  const parts: string[] = []
+
+  const summary = String(data.summary ?? data.finding ?? data.topic ?? "").trim()
+  if (summary) parts.push(summary)
+
+  const recommendations = asStringList(data.recommendations ?? data.recommended_actions)
+  if (recommendations.length) {
+    parts.push(recommendations.map((item) => `- ${item}`).join("\n"))
+  }
+
+  const raw = String(data.raw_response ?? "").trim()
+  if (raw && raw !== summary) {
+    parts.push(raw)
+  }
+
+  return parts.join("\n\n").trim()
+}
+
 /** Keep the latest finding per persona (bus retries append newer entries). */
 export function dedupeFindingsByPersona(findings: Record<string, unknown>[]): Record<string, unknown>[] {
   const seen = new Set<string>()

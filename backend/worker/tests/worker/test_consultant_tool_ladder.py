@@ -8,7 +8,9 @@ from langchain_core.messages import ToolMessage
 
 from cys_core.application.workers.tool_execution_tracker import (
     clear_tool_execution_count,
+    consultant_ladder_complete,
     record_tool_call,
+    record_tool_execution,
     record_tool_output,
     record_tool_success,
 )
@@ -29,7 +31,7 @@ def test_consultant_blocks_playbook_search_after_load_skill() -> None:
     blocked = middleware._check(_request("playbook_search", job_id=job_id))
     assert blocked is not None
     assert isinstance(blocked, ToolMessage)
-    assert "Consultant ladder complete" in str(blocked.content)
+    assert "Consultant research complete" in str(blocked.content)
     clear_tool_execution_count(job_id)
 
 
@@ -42,9 +44,10 @@ def test_consultant_blocks_third_playbook_search() -> None:
     middleware = ToolLadderMiddleware(persona="consultant")
     blocked = middleware._check(_request("playbook_search", job_id=job_id))
     assert blocked is not None
-    assert "Emit ConsultantFinding JSON" in str(blocked.content)
-    allowed = middleware._check(_request("load_skill", job_id=job_id))
-    assert allowed is None
+    assert "Consultant research complete" in str(blocked.content)
+    blocked_skill = middleware._check(_request("load_skill", job_id=job_id))
+    assert blocked_skill is not None
+    assert "Consultant research complete" in str(blocked_skill.content)
     clear_tool_execution_count(job_id)
 
 
@@ -73,5 +76,38 @@ def test_consultant_playbook_budget_survives_output_window_eviction() -> None:
     middleware = ToolLadderMiddleware(persona="consultant")
     blocked = middleware._check(_request("playbook_search", job_id=job_id))
     assert blocked is not None
-    assert "Emit ConsultantFinding JSON" in str(blocked.content)
+    assert "Consultant research complete" in str(blocked.content)
+    clear_tool_execution_count(job_id)
+
+
+@pytest.mark.unit
+def test_consultant_ladder_complete_after_load_skill() -> None:
+    job_id = "job-ladder-skill"
+    clear_tool_execution_count(job_id)
+    assert consultant_ladder_complete(job_id) is False
+    record_tool_success(job_id, "load_skill")
+    assert consultant_ladder_complete(job_id) is True
+    clear_tool_execution_count(job_id)
+
+
+@pytest.mark.unit
+def test_consultant_ladder_complete_after_playbook_budget() -> None:
+    job_id = "job-ladder-playbook"
+    clear_tool_execution_count(job_id)
+    record_tool_call(job_id, "playbook_search")
+    assert consultant_ladder_complete(job_id) is False
+    record_tool_call(job_id, "playbook_search")
+    assert consultant_ladder_complete(job_id) is True
+    clear_tool_execution_count(job_id)
+
+
+@pytest.mark.unit
+def test_consultant_ladder_complete_after_tool_budget() -> None:
+    job_id = "job-ladder-budget"
+    clear_tool_execution_count(job_id)
+    for _ in range(4):
+        record_tool_execution(job_id)
+    assert consultant_ladder_complete(job_id) is False
+    record_tool_execution(job_id)
+    assert consultant_ladder_complete(job_id) is True
     clear_tool_execution_count(job_id)

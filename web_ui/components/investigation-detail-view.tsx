@@ -15,7 +15,7 @@ import { useApiFeatures } from "@/hooks/use-api-features"
 import { useEngagementChatState } from "@/hooks/use-engagement-chat"
 import { useHitlAutoApproveCatalog } from "@/hooks/use-hitl-auto-approve-catalog"
 import { useFollowUpMessages } from "@/hooks/use-follow-up-messages"
-import { useEngagementStream } from "@/hooks/use-engagement-stream"
+import { STREAM_STALE_MS, useEngagementStream } from "@/hooks/use-engagement-stream"
 import { EgregoreRouteSkeleton } from "@/components/skeletons"
 import { PageHeader } from "@/vendor/gui/layout/page-header"
 import { Badge } from "@/vendor/gui/ui/badge"
@@ -180,7 +180,7 @@ export function InvestigationDetailView({
 
   const onEngagementEvent = applyEngagementEvent
 
-  const { status: engagementStreamStatus } = useEngagementStream(
+  const { status: engagementStreamStatus, lastChunkAt, streamMode } = useEngagementStream(
     investigationId,
     onEngagementEvent,
     SSE_ENABLED,
@@ -248,15 +248,20 @@ export function InvestigationDetailView({
 
   useEffect(() => {
     if (!detail || terminal) return
-    if (SSE_ENABLED && engagementStreamStatus === "open") return
     if (detail.status !== "in_progress" && detail.status !== "open" && detail.status !== "running") {
       return
     }
     const timer = setInterval(() => {
+      const sseFresh =
+        SSE_ENABLED &&
+        engagementStreamStatus === "open" &&
+        lastChunkAt > 0 &&
+        Date.now() - lastChunkAt < STREAM_STALE_MS
+      if (sseFresh) return
       void refresh()
     }, 12000)
     return () => clearInterval(timer)
-  }, [detail, terminal, refresh, engagementStreamStatus])
+  }, [detail, terminal, refresh, engagementStreamStatus, lastChunkAt])
 
   const followUpJobMap = useMemo(
     () => {
@@ -335,7 +340,16 @@ export function InvestigationDetailView({
     return err
   }, [detail, followUpPlanFailedMessage])
 
-  const streamConnected = engagementStreamStatus === "open"
+  const streamBadge = {
+    disabled: { label: "Live updates disabled", variant: "outline" as const },
+    connecting: { label: "Stream connecting", variant: "outline" as const },
+    reconnecting: { label: "Stream reconnecting", variant: "outline" as const },
+    stale: { label: "Stream stale · polling", variant: "outline" as const },
+    live: {
+      label: features.streamAgentOutput ? "Live updates" : "Snapshot updates",
+      variant: "secondary" as const,
+    },
+  }[streamMode]
 
   if (!investigationId) {
     return (
@@ -379,13 +393,7 @@ export function InvestigationDetailView({
             {terminal ? (
               <Badge variant="default">Completed</Badge>
             ) : (
-              <Badge variant={streamConnected ? "secondary" : "outline"}>
-                {streamConnected
-                  ? "Stream connected"
-                  : engagementStreamStatus === "connecting"
-                    ? "Stream connecting"
-                    : "Stream reconnecting"}
-              </Badge>
+              <Badge variant={streamBadge.variant}>{streamBadge.label}</Badge>
             )}
           </div>
         }
@@ -416,6 +424,7 @@ export function InvestigationDetailView({
         profileId={detail.profile_id}
         finalReport={detail.final_report}
         plannerError={plannerErrorForThread}
+        plannerPlan={detail.planner_plan}
         plannerStatus={detail.planner_status}
         followUps={followUps}
         followUpChildEntries={followUpChildEntries}

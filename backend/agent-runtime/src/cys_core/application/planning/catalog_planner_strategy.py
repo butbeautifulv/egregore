@@ -7,6 +7,7 @@ from typing import Any
 
 from cys_core.application.engagement_streaming import publish_assistant_snapshot
 from cys_core.application.errors import PlanningFailedError
+from cys_core.application.planning.planner_strategy import PlannerContext, PlannerRouter
 from cys_core.application.planning.post_processors import apply_post_processors
 from cys_core.application.planning.prompt_builder import CatalogPlannerPromptBuilder
 from cys_core.application.planning.runtime import PlannerRuntime
@@ -31,7 +32,7 @@ from cys_core.domain.parsing.json_text import parse_json_text, parse_loose_struc
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_POST_PROCESSORS = ["advisory_consultant_fallback", "staged_soc_intel_for_incident"]
+_DEFAULT_POST_PROCESSORS = ["advisory_consultant_fallback"]
 
 
 def _default_post_processors() -> list[str]:
@@ -212,6 +213,63 @@ class CatalogPlannerStrategy:
             planner_depends_on=plan.depends_on,
         )
 
+    async def _plan_with_llm(self, context: PlannerContext) -> EngagementPlan:
+        engagement_id = context.engagement.id
+        planner_pack = context.planner_pack
+        result = await self.runtime.arun(
+            planner_pack.persona or self.planner_persona,
+            CatalogPlannerPromptBuilder(profile=context.profile, planner=planner_pack).build(
+                goal=context.goal,
+                event_type=context.event.type,
+                severity=context.event.severity,
+                personas=context.available,
+                max_personas=self._max_personas(),
+                signals=context.signals,
+            ),
+            session_id=f"planner:{engagement_id}",
+            tenant_id=context.event.tenant_id,
+            investigation_id=engagement_id,
+            profile_id=self.profile_id,
+            job_id=f"planner:{engagement_id}",
+            stream_context=StreamContext(
+                engagement_id=engagement_id,
+                job_id=f"planner:{engagement_id}",
+                persona=planner_pack.persona or self.planner_persona,
+                tenant_id=context.event.tenant_id,
+            ),
+        )
+        return self._parse_plan(result, context.goal)
+
+    def _publish_plan_snapshot(
+        self,
+        *,
+        engagement_id: str,
+        planner_pack: PlannerPack,
+        tenant_id: str,
+        plan: EngagementPlan,
+        planner_fallback: bool = False,
+    ) -> None:
+        if self._engagement_egress is None:
+            return
+        payload: dict[str, Any] = {
+            "personas": plan.personas,
+            "sub_goals": plan.sub_goals,
+            "rationale": plan.rationale,
+            "depends_on": plan.depends_on,
+            "execution_mode": plan.execution_mode.value if plan.execution_mode else None,
+            "synthesis_persona": plan.synthesis_persona,
+        }
+        if planner_fallback:
+            payload["planner_fallback"] = True
+        publish_assistant_snapshot(
+            egress=self._engagement_egress,
+            engagement_id=engagement_id,
+            job_id=f"planner:{engagement_id}",
+            persona=planner_pack.persona or self.planner_persona,
+            tenant_id=tenant_id,
+            text=json.dumps(payload, indent=2, ensure_ascii=False),
+        )
+
     async def execute(self, event: SecurityEvent) -> EngagementPlan:
         goal = str(event.payload.get("goal", event.payload.get("message", "Investigate security incident")))
         engagement_id = event.correlation_id or event.id
@@ -243,32 +301,27 @@ class CatalogPlannerStrategy:
             planner_pack = self._planner_pack(profile)
             available = self._available_personas()
             detector = PlannerSignalDetector(payload=event.payload, intake=intake_dict)
-            signals = detector.as_dict()
-            prompt = CatalogPlannerPromptBuilder(profile=profile, planner=planner_pack).build(
+            signals = detector.as_dict(personas=available)
+            context = PlannerContext(
+                event=event,
+                engagement=engagement,
                 goal=goal,
-                event_type=event.type,
-                severity=event.severity,
-                personas=available,
-                max_personas=self._max_personas(),
+                available=available,
                 signals=signals,
+                detector=detector,
+                planner_pack=planner_pack,
+                profile=profile,
             )
+
+            class _LlmPlanner:
+                def __init__(self, parent: CatalogPlannerStrategy) -> None:
+                    self._parent = parent
+
+                async def plan(self, context: PlannerContext) -> EngagementPlan | None:
+                    return await self._parent._plan_with_llm(context)
+
             try:
-                result = await self.runtime.arun(
-                    planner_pack.persona or self.planner_persona,
-                    prompt,
-                    session_id=f"planner:{engagement_id}",
-                    tenant_id=event.tenant_id,
-                    investigation_id=engagement_id,
-                    profile_id=self.profile_id,
-                    job_id=f"planner:{engagement_id}",
-                    stream_context=StreamContext(
-                        engagement_id=engagement_id,
-                        job_id=f"planner:{engagement_id}",
-                        persona=planner_pack.persona or self.planner_persona,
-                        tenant_id=event.tenant_id,
-                    ),
-                )
-                plan = self._parse_plan(result, goal)
+                plan = await PlannerRouter().route(context, _LlmPlanner(self))
                 plan = apply_post_processors(
                     plan,
                     planner_pack.post_processors or _DEFAULT_POST_PROCESSORS,
@@ -287,26 +340,12 @@ class CatalogPlannerStrategy:
                 plan.personas = self._cap_personas(ranked)
                 plan = self._finalize_plan(plan, planner_pack.synthesis_default)
                 self._apply_plan_to_engagement(engagement, plan, status="ok")
-                if self._engagement_egress is not None:
-                    publish_assistant_snapshot(
-                        egress=self._engagement_egress,
-                        engagement_id=engagement_id,
-                        job_id=f"planner:{engagement_id}",
-                        persona=planner_pack.persona or self.planner_persona,
-                        tenant_id=event.tenant_id,
-                        text=json.dumps(
-                            {
-                                "personas": plan.personas,
-                                "sub_goals": plan.sub_goals,
-                                "rationale": plan.rationale,
-                                "depends_on": plan.depends_on,
-                                "execution_mode": plan.execution_mode.value if plan.execution_mode else None,
-                                "synthesis_persona": plan.synthesis_persona,
-                            },
-                            indent=2,
-                            ensure_ascii=False,
-                        ),
-                    )
+                self._publish_plan_snapshot(
+                    engagement_id=engagement_id,
+                    planner_pack=planner_pack,
+                    tenant_id=event.tenant_id,
+                    plan=plan,
+                )
                 logger.info(
                     "catalog_planner succeeded for %s: personas=%s mode=%s synthesis=%s",
                     engagement_id,
@@ -340,25 +379,11 @@ class CatalogPlannerStrategy:
                     status="fallback",
                     error=str(exc),
                 )
-                if self._engagement_egress is not None:
-                    publish_assistant_snapshot(
-                        egress=self._engagement_egress,
-                        engagement_id=engagement_id,
-                        job_id=f"planner:{engagement_id}",
-                        persona=planner_pack.persona or self.planner_persona,
-                        tenant_id=event.tenant_id,
-                        text=json.dumps(
-                            {
-                                "personas": plan.personas,
-                                "sub_goals": plan.sub_goals,
-                                "rationale": plan.rationale,
-                                "depends_on": plan.depends_on,
-                                "execution_mode": plan.execution_mode.value if plan.execution_mode else None,
-                                "synthesis_persona": plan.synthesis_persona,
-                                "planner_fallback": True,
-                            },
-                            indent=2,
-                            ensure_ascii=False,
-                        ),
-                    )
+                self._publish_plan_snapshot(
+                    engagement_id=engagement_id,
+                    planner_pack=planner_pack,
+                    tenant_id=event.tenant_id,
+                    plan=plan,
+                    planner_fallback=True,
+                )
                 return plan

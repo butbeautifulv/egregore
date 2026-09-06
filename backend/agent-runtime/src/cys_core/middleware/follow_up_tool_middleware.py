@@ -12,6 +12,7 @@ from langgraph.types import Command
 
 from cys_core.application.tools.providers.siem import SIEM_TOOL_NAMES
 from cys_core.infrastructure.tools.adapters.veil_mcp import is_veil_tool
+from cys_core.llm.tool_call_parsing import tool_call_id_from_mapping
 from cys_core.middleware._framework_casts import cast_tool_result
 
 logger = structlog.get_logger(__name__)
@@ -41,7 +42,7 @@ class FollowUpToolMiddleware(AgentMiddleware):
     def _blocked(self, request: ToolCallRequest, message: str) -> ToolMessage:
         return ToolMessage(
             content=message,
-            tool_call_id=request.tool_call.get("id", ""),
+            tool_call_id=tool_call_id_from_mapping(request.tool_call),
             status="error",
         )
 

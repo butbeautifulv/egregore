@@ -33,7 +33,7 @@ class MemoryEntryValidator:
         self._redaction = redaction or RedactionService()
 
     def validate(self, content: str) -> ValidatedMemoryContent:
-        if self._sanitizer.classify(content) is not InjectionVerdict.NONE:
+        if self._sanitizer.classify(content) is InjectionVerdict.HARD:
             return ValidatedMemoryContent(content="", checksum="", rejected=True)
         if len(content) > self.MAX_ITEM_LENGTH:
             content = content[: self.MAX_ITEM_LENGTH]

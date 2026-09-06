@@ -31,6 +31,7 @@ export function useEngagementChatState(
     findings_summary: Record<string, unknown>[]
     planner_plan: string[] | null
     planner_rationale: string
+    planner_status?: string | null
     planner_sub_goals?: Record<string, string>
     planner_depends_on?: Record<string, string[]>
     execution_mode?: string | null
@@ -80,6 +81,7 @@ export function useEngagementChatState(
         planner_depends_on: detail.planner_depends_on,
         execution_mode: detail.execution_mode,
         synthesis_persona: detail.synthesis_persona,
+        planner_status: detail.planner_status,
       },
     )
     hydrateFailedJobsFromList(stateRef.current, jobs, detail.failed_personas ?? [])

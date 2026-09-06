@@ -6,6 +6,10 @@ import {
   createChatEntry,
   eventDedupeKey,
   formatJobFailure,
+  hydrateChatFromDetail,
+  plannerJobId,
+  resolvePlannerJobId,
+  shouldRefreshOnEvent,
   type ChatStateMap,
 } from "@/lib/engagement-chat-state"
 import type { ApiFeatures } from "@/lib/types"
@@ -134,6 +138,15 @@ describe("formatJobFailure", () => {
     ["cancelled", "hitl_rejected", "The agent run was cancelled."],
   ] as const)("reason %s maps to operator copy", (reason, error, expected) => {
     expect(formatJobFailure({ error, reason })).toBe(expected)
+  })
+
+  test("recursion limit error maps to step-limit copy even when reason is timeout", () => {
+    expect(
+      formatJobFailure({
+        error: "Recursion limit of 25 reached without hitting a stop condition.",
+        reason: "timeout",
+      }),
+    ).toBe("The agent hit its step limit while calling tools and could not finish the structured answer.")
   })
 })
 
@@ -315,5 +328,182 @@ describe("applyChatEvent assistant_snapshot", () => {
     expect(changed).toBe(true)
     expect(entry.buffer).toBe("partial response complete")
     expect(entry.streaming).toBe(false)
+  })
+
+  test("replaces planner prose buffer with structured plan JSON", () => {
+    const state: ChatStateMap = new Map()
+    const plannerId = plannerJobId("eng-1")
+    const entry = createChatEntry(plannerId, "planner")
+    entry.buffer = "Давайте сформируем план расследования"
+    entry.streaming = true
+    state.set(plannerId, entry)
+
+    const planJson = JSON.stringify({ personas: ["consultant"], rationale: "advisory" }, null, 2)
+    const changed = applyChatEvent(
+      state,
+      {
+        type: "assistant_snapshot",
+        payload: { job_id: plannerId, persona: "planner", text: planJson },
+      },
+      features,
+      "eng-1",
+    )
+
+    expect(changed).toBe(true)
+    expect(entry.buffer).toBe(planJson)
+    expect(entry.streaming).toBe(false)
+    expect(entry.contentPending).toBe(false)
+  })
+})
+
+describe("resolvePlannerJobId", () => {
+  test("maps worker planner job id to canonical planner:engagementId", () => {
+    expect(resolvePlannerJobId("planner-eng-abc", undefined, "eng-abc")).toBe("planner:eng-abc")
+  })
+
+  test("maps planner persona to canonical id", () => {
+    expect(resolvePlannerJobId("any-id", "planner", "eng-abc")).toBe("planner:eng-abc")
+  })
+
+  test("leaves specialist job ids unchanged", () => {
+    expect(resolvePlannerJobId("consultant-job-1", "consultant", "eng-abc")).toBe("consultant-job-1")
+  })
+})
+
+describe("applyChatEvent planner job alias", () => {
+  test("routes worker planner events to canonical chat entry", () => {
+    const state: ChatStateMap = new Map()
+
+    applyChatEvent(
+      state,
+      {
+        type: "assistant_snapshot",
+        payload: {
+          job_id: "planner-eng-abc",
+          persona: "planner",
+          text: '{"personas":["consultant"]}',
+        },
+      },
+      features,
+      "eng-abc",
+    )
+
+    expect(state.get(plannerJobId("eng-abc"))?.buffer).toContain("consultant")
+    expect(state.has("planner-eng-abc")).toBe(false)
+  })
+})
+
+describe("applyChatEvent planner contentPending", () => {
+  test("sets contentPending on planner job_finished without buffer", () => {
+    const state: ChatStateMap = new Map()
+    const plannerId = plannerJobId("eng-1")
+    const entry = createChatEntry(plannerId, "planner")
+    state.set(plannerId, entry)
+
+    applyChatEvent(
+      state,
+      {
+        type: "status",
+        phase: "job_finished",
+        payload: { job_id: plannerId, persona: "planner", success: true },
+      },
+      features,
+      "eng-1",
+    )
+
+    expect(entry.contentPending).toBe(true)
+    expect(entry.streaming).toBe(false)
+  })
+
+  test("clears contentPending on assistant_snapshot", () => {
+    const state: ChatStateMap = new Map()
+    const plannerId = plannerJobId("eng-1")
+    const entry = createChatEntry(plannerId, "planner")
+    entry.contentPending = true
+    state.set(plannerId, entry)
+
+    applyChatEvent(
+      state,
+      {
+        type: "assistant_snapshot",
+        payload: {
+          job_id: plannerId,
+          persona: "planner",
+          text: '{"personas":["consultant"]}',
+        },
+      },
+      features,
+      "eng-1",
+    )
+
+    expect(entry.contentPending).toBe(false)
+    expect(entry.buffer).toContain("consultant")
+  })
+})
+
+describe("hydrateChatFromDetail planner", () => {
+  test("API planner_plan wins over streaming prose buffer on refresh", () => {
+    const state: ChatStateMap = new Map()
+    const plannerId = plannerJobId("eng-1")
+    const entry = createChatEntry(plannerId, "planner")
+    entry.buffer = "partial planner prose from SSE replay"
+    entry.streaming = true
+    entry.contentPending = true
+    state.set(plannerId, entry)
+
+    hydrateChatFromDetail(state, "eng-1", [], ["consultant"], "advisory question", {
+      planner_status: "ok",
+    })
+
+    const planner = state.get(plannerId)!
+    expect(planner.streaming).toBe(false)
+    expect(planner.contentPending).toBe(false)
+    expect(planner.buffer).toContain("consultant")
+    expect(planner.buffer).toContain("advisory question")
+  })
+})
+
+describe("applyChatEvent planner delta guard", () => {
+  test("ignores assistant_delta after planner plan JSON is in buffer", () => {
+    const state: ChatStateMap = new Map()
+    const plannerId = plannerJobId("eng-1")
+    const entry = createChatEntry(plannerId, "planner")
+    entry.buffer = JSON.stringify({ personas: ["consultant"], rationale: "done" }, null, 2)
+    state.set(plannerId, entry)
+
+    const changed = applyChatEvent(
+      state,
+      {
+        type: "assistant_delta",
+        payload: { job_id: plannerId, persona: "planner", delta: "more prose", seq: 1 },
+      },
+      features,
+      "eng-1",
+    )
+
+    expect(changed).toBe(false)
+    expect(entry.buffer).toContain("consultant")
+    expect(entry.buffer).not.toContain("more prose")
+  })
+})
+
+describe("shouldRefreshOnEvent", () => {
+  test("refreshes on assistant_snapshot", () => {
+    expect(
+      shouldRefreshOnEvent({
+        type: "assistant_snapshot",
+        payload: { job_id: "planner:eng-1", text: "{}" },
+      }),
+    ).toBe(true)
+  })
+
+  test("refreshes on status enqueued", () => {
+    expect(
+      shouldRefreshOnEvent({
+        type: "status",
+        phase: "enqueued",
+        payload: { job_ids: ["job-1"] },
+      }),
+    ).toBe(true)
   })
 })

@@ -75,4 +75,9 @@ def product_pack_to_profile_pack(pack: ProductProfilePack):
             post_processors=["advisory_consultant_fallback"],
             synthesis_default="consultant",
         )
+    elif pack.id == DEFAULT_PROFILE_ID:
+        profile.planner = PlannerPack(
+            post_processors=["advisory_consultant_fallback", "staged_soc_intel_for_incident"],
+            synthesis_default="consultant",
+        )
     return profile

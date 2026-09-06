@@ -12,7 +12,7 @@ from cys_core.domain.workers.failure_reason import WorkerJobFailureReason, class
     ("error", "expected"),
     [
         ("worker_job_timeout", WorkerJobFailureReason.TIMEOUT),
-        ("recursion_limit_exhausted", WorkerJobFailureReason.TIMEOUT),
+        ("recursion_limit_exhausted", WorkerJobFailureReason.LLM_ERROR),
         ("ungrounded_finding:claim without obs_id", WorkerJobFailureReason.GROUNDING_REJECTED),
         ("tools_not_executed:planned JSON only", WorkerJobFailureReason.TOOL_ERROR),
         ("tool_invalid_args:query is required", WorkerJobFailureReason.TOOL_INVALID_ARGS),

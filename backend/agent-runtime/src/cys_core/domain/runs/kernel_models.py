@@ -31,6 +31,7 @@ class RunKernelRequest(BaseModel):
     event_id: str | None = None
     sandbox_id: str | None = None
     memory_entries_loaded: int = 0
+    stream_context: Any | None = None
 
 
 class RunKernelResult(BaseModel):

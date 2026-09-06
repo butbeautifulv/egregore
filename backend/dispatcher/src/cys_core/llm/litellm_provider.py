@@ -15,7 +15,11 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import Field
 
 from cys_core.llm.tool_call_parsing import (
+    ensure_unique_tool_call_ids,
     litellm_tool_calls_to_langchain,
+    normalize_tool_call_id,
+    repair_tool_call_ids_in_messages,
+    stream_tool_call_index,
     tool_calls_from_content,
 )
 
@@ -40,8 +44,8 @@ def normalize_messages_for_litellm(messages: list[BaseMessage]) -> list[BaseMess
         else:
             rest.append(message)
     if not system_parts:
-        return rest
-    return [SystemMessage(content="\n\n".join(system_parts)), *rest]
+        return repair_tool_call_ids_in_messages(rest)
+    return repair_tool_call_ids_in_messages([SystemMessage(content="\n\n".join(system_parts)), *rest])
 
 
 def _normalize_tool_choice(value: str | dict[str, Any] | None) -> str | dict[str, Any] | None:
@@ -79,16 +83,22 @@ def _to_litellm_message(message: BaseMessage) -> dict[str, Any]:
     if isinstance(message, AIMessage):
         payload: dict[str, Any] = {"role": "assistant", "content": message.content or ""}
         if message.tool_calls:
+            unique_calls = ensure_unique_tool_call_ids(
+                [
+                    {"name": tc["name"], "args": tc.get("args", {}), "id": tc.get("id"), "type": "tool_call"}
+                    for tc in message.tool_calls
+                ]
+            )
             payload["tool_calls"] = [
                 {
-                    "id": tc.get("id", ""),
+                    "id": tc["id"],
                     "type": "function",
                     "function": {
                         "name": tc["name"],
                         "arguments": _serialize_tool_arguments(tc.get("args", {})),
                     },
                 }
-                for tc in message.tool_calls
+                for tc in unique_calls
             ]
         return payload
     if isinstance(message, ToolMessage):
@@ -113,8 +123,26 @@ def _usage_from_litellm_response(response: Any) -> dict[str, int]:
 def _resolve_tool_calls(message: Any, content: str) -> list[dict[str, Any]]:
     native = litellm_tool_calls_to_langchain(getattr(message, "tool_calls", None))
     if native:
-        return native
+        return ensure_unique_tool_call_ids(native)
     return tool_calls_from_content(content)
+
+
+def _normalize_stream_tool_calls(tool_calls: Any) -> list[Any]:
+    if not tool_calls:
+        return []
+    normalized: list[Any] = []
+    for list_pos, item in enumerate(tool_calls):
+        index = stream_tool_call_index(item, fallback=list_pos)
+        if isinstance(item, dict):
+            normalized.append({**item, "id": normalize_tool_call_id(item.get("id"), index=index)})
+            continue
+        item_id = getattr(item, "id", None)
+        if item_id is None and hasattr(item, "model_copy"):
+            normalized.append(item.model_copy(update={"id": normalize_tool_call_id(None, index=index)}))
+        else:
+            setattr(item, "id", normalize_tool_call_id(item_id, index=index))
+            normalized.append(item)
+    return normalized
 
 
 def _message_chunk_content(content: Any) -> str:
@@ -283,7 +311,7 @@ class LiteLLMChatModel(BaseChatModel):
                 await run_manager.on_llm_new_token(content)
             message_chunk = AIMessageChunk(content=content)
             if tool_calls:
-                message_chunk.tool_call_chunks = tool_calls
+                message_chunk.tool_call_chunks = _normalize_stream_tool_calls(tool_calls)
             yield ChatGenerationChunk(message=message_chunk)
 
 

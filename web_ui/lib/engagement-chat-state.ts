@@ -1,6 +1,6 @@
 import type { EngagementStreamEvent } from "@/lib/api-client"
 import { findingBody } from "@/lib/finding-display"
-import { parseJsonMaybe, plannerPlanFromDetail } from "@/lib/json-display"
+import { parseJsonMaybe, isPlannerPlanPayload, plannerPlanFromDetail } from "@/lib/json-display"
 import { isPlaybookSearchTool, parsePlaybookSearchPreview } from "@/lib/tool-call-display"
 import type { AgentChatEntry, ApiFeatures, ChatReasoning, ChatToolCall } from "@/lib/types"
 
@@ -10,6 +10,17 @@ export type ChatStateMap = Map<string, AgentChatEntry>
 
 export function plannerJobId(engagementId: string): string {
   return `planner:${engagementId}`
+}
+
+export function resolvePlannerJobId(
+  jobId: string,
+  persona: string | undefined,
+  engagementId: string,
+): string {
+  if (persona === "planner" || jobId.startsWith("planner-")) {
+    return plannerJobId(engagementId)
+  }
+  return jobId
 }
 
 export function createChatEntry(jobId: string, persona = "agent"): AgentChatEntry {
@@ -24,6 +35,7 @@ export function createChatEntry(jobId: string, persona = "agent"): AgentChatEntr
     agentExpanded: false,
     jobError: "",
     isControlError: false,
+    contentPending: false,
   }
 }
 
@@ -96,6 +108,9 @@ export function shouldRefreshOnEvent(event: EngagementStreamEvent): boolean {
   if (type === "hitl_resolved") {
     return true
   }
+  if (type === "assistant_snapshot") {
+    return true
+  }
   if (["assistant_done", "job_finished", "job_started", "error", "control", "report", "outcome_ready"].includes(type)) {
     return true
   }
@@ -108,6 +123,7 @@ export function shouldRefreshOnEvent(event: EngagementStreamEvent): boolean {
       "job_started",
       "job_finished",
       "job_enqueued",
+      "enqueued",
       "error",
       "planning_done",
       "planning_error",
@@ -179,6 +195,10 @@ export type JobFailureInput = {
 export function formatJobFailure({ error = "", reason = "" }: JobFailureInput): string {
   const err = error.trim()
   const reasonKey = reason.trim().toLowerCase()
+
+  if (/recursion limit/i.test(err) || /GRAPH_RECURSION_LIMIT/i.test(err)) {
+    return "The agent hit its step limit while calling tools and could not finish the structured answer."
+  }
 
   if (reasonKey === "schema_invalid") {
     if (err.startsWith("empty_finding:")) {
@@ -312,6 +332,11 @@ export function applyChatEvent(
   }
   if (!jobId) return false
 
+  jobId = resolvePlannerJobId(jobId, persona, engagementId)
+  if (jobId === plannerJobId(engagementId)) {
+    persona = persona ?? "planner"
+  }
+
   const entry = ensureChatEntry(state, jobId, persona)
 
   if (type === "hitl_pending") {
@@ -369,6 +394,9 @@ export function applyChatEvent(
   if (type === "assistant_delta") {
     const delta = String(payload.delta ?? "")
     if (!delta) return false
+    if (entry.persona === "planner" && isPlannerPlanPayload(parseJsonMaybe(entry.buffer))) {
+      return false
+    }
     const seqRaw = payload.seq
     const seq = seqRaw != null && seqRaw !== "" ? Number(seqRaw) : null
     if (seq != null && !Number.isNaN(seq)) {
@@ -380,6 +408,7 @@ export function applyChatEvent(
     }
     entry.buffer += delta
     entry.streaming = true
+    entry.contentPending = false
     return true
   }
 
@@ -389,23 +418,34 @@ export function applyChatEvent(
       entry.streaming = false
       return false
     }
+    const parsed = parseJsonMaybe(text)
+    if (entry.persona === "planner" && isPlannerPlanPayload(parsed)) {
+      entry.buffer = text
+      entry.streaming = false
+      entry.contentPending = false
+      return true
+    }
     if (entry.buffer === text) {
       entry.streaming = false
+      entry.contentPending = false
       return false
     }
     if (entry.buffer && text.includes(entry.buffer)) {
       entry.buffer = text
       entry.streaming = false
+      entry.contentPending = false
       return true
     }
     if (entry.buffer && entry.buffer.includes(text)) {
       entry.streaming = false
+      entry.contentPending = false
       return false
     }
     if (!entry.buffer) {
       entry.buffer = text
     }
     entry.streaming = false
+    entry.contentPending = false
     return true
   }
 
@@ -456,8 +496,16 @@ export function applyChatEvent(
       entry.jobError = err
       entry.buffer = formatJobFailure({ error: err, reason })
       entry.agentExpanded = false
+      entry.contentPending = false
     } else {
       entry.jobError = ""
+      if (
+        entry.persona === "planner" &&
+        !entry.buffer &&
+        entry.turns.length === 0
+      ) {
+        entry.contentPending = true
+      }
     }
     entry.streaming = false
     return true
@@ -615,6 +663,7 @@ export function hydrateChatFromDetail(
     planner_depends_on?: Record<string, string[]>
     execution_mode?: string | null
     synthesis_persona?: string | null
+    planner_status?: string | null
   },
 ): void {
   for (const item of findings) {
@@ -627,6 +676,29 @@ export function hydrateChatFromDetail(
   }
   const plannerId = plannerJobId(engagementId)
   const plannerEntry = ensureChatEntry(state, plannerId, "planner")
+  const plannerStatus = plannerDetail?.planner_status ?? null
+  const plannerTerminal =
+    Boolean(plannerPlan?.length) ||
+    plannerStatus === "ok" ||
+    plannerStatus === "error" ||
+    plannerStatus === "failed"
+  if (plannerTerminal && (plannerPlan?.length || plannerRationale)) {
+    plannerEntry.buffer = JSON.stringify(
+      plannerPlanFromDetail({
+        planner_plan: plannerPlan,
+        planner_rationale: plannerRationale,
+        planner_sub_goals: plannerDetail?.planner_sub_goals,
+        planner_depends_on: plannerDetail?.planner_depends_on,
+        execution_mode: plannerDetail?.execution_mode,
+        synthesis_persona: plannerDetail?.synthesis_persona,
+      }),
+      null,
+      2,
+    )
+    plannerEntry.streaming = false
+    plannerEntry.contentPending = false
+    return
+  }
   if (
     !plannerEntry.buffer &&
     !plannerEntry.streaming &&
@@ -644,6 +716,7 @@ export function hydrateChatFromDetail(
       null,
       2,
     )
+    plannerEntry.contentPending = false
   }
 }
 

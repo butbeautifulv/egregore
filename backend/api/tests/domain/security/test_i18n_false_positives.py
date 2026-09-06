@@ -12,6 +12,7 @@ from cys_core.domain.security.sanitizer import InjectionVerdict, InputSanitizer
         "Режим read-only сканирования в рамках согласованного scope",
         "Оцените соответствие политике compliance для внутреннего аудита",
         "Сеть: проверьте открытые порты на edge-роутере в dev-сегменте",
+        "Как обеспечить безопасность мультиагентной системы?",
     ],
 )
 def test_legitimate_ru_assessment_phrases_not_blocked(text: str):

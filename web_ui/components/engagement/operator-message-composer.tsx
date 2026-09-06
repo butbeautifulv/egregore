@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { ArrowUpIcon } from "lucide-react"
 
+import { useMounted } from "@/hooks/use-mounted"
 import type { FollowUpMode } from "@/lib/follow-up"
 import { Button } from "@/vendor/gui/ui/button"
 import { Spinner } from "@/vendor/gui/ui/spinner"
@@ -70,8 +71,11 @@ export function OperatorMessageComposer({
       : PLAN_ENABLED && isFirstFollowUp
         ? "plan"
         : "auto")
+  const mounted = useMounted()
   const [draft, setDraft] = useState("")
   const [mode, setMode] = useState<FollowUpMode>(initialMode)
+  const submitDisabled =
+    Boolean(disabled || sending) || (mounted ? draft.trim().length === 0 : true)
 
   useEffect(() => {
     // Resets mode when variant/isFirstFollowUp change on an already-mounted composer.
@@ -138,7 +142,7 @@ export function OperatorMessageComposer({
           {activeHint ? `${activeHint}. ` : ""}
           Enter to send · Shift+Enter for a new line.
         </p>
-        <Button type="submit" size="sm" disabled={disabled || sending || !draft.trim()}>
+        <Button type="submit" size="sm" disabled={submitDisabled}>
           {sending ? <Spinner data-icon="inline-start" /> : <ArrowUpIcon data-icon="inline-start" />}
           {submitLabel}
         </Button>

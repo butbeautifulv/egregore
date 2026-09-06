@@ -18,6 +18,7 @@ import { FindingContent } from "@/components/engagement/finding-content"
 import { OutcomeHero, outcomeCopyText } from "@/components/engagement/outcome-hero"
 import { AssistantFindingPanel } from "@/components/engagement/assistant-finding-panel"
 import { EngagementProgressStrip } from "@/components/engagement/engagement-progress-strip"
+import { ExecutionTimeline } from "@/components/engagement/execution-timeline"
 import { FollowUpComposer } from "@/components/engagement/follow-up-composer"
 import { FollowUpComposerDock } from "@/components/engagement/follow-up-composer-dock"
 import { JsonPayloadView } from "@/components/json-payload-view"
@@ -124,6 +125,7 @@ export function EngagementChatThread({
   profileId,
   finalReport,
   plannerError,
+  plannerPlan,
   followUps = [],
   followUpChildEntries = new Map(),
   followUpSending = false,
@@ -142,6 +144,7 @@ export function EngagementChatThread({
   profileId?: string | null
   finalReport?: Record<string, unknown> | null
   plannerError?: string | null
+  plannerPlan?: string[] | null
   plannerStatus?: string | null
   followUps?: FollowUpMessage[]
   followUpChildEntries?: Map<string, AgentChatEntry[]>
@@ -236,12 +239,17 @@ export function EngagementChatThread({
               />
             ) : null}
           </div>
-          <EngagementProgressStrip completedPersonas={completedPersonas} jobs={jobs} />
+          <EngagementProgressStrip
+            completedPersonas={completedPersonas}
+            jobs={jobs}
+            plannerPlan={plannerPlan}
+          />
+          <ExecutionTimeline jobs={jobs} entries={entries} />
         </div>
 
         <div
           className={cn(
-            "flex flex-col gap-8 py-6",
+            "flex flex-col gap-5 py-6",
             onSendFollowUp ? FOLLOW_UP_DOCK_PADDING_CLASS : undefined,
           )}
           aria-busy={isStreaming || followUpSending}

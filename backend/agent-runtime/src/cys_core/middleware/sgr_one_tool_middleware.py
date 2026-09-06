@@ -11,6 +11,7 @@ from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
 from cys_core.domain.reasoning.sgr_models import REASONING_STEP_TOOL
+from cys_core.llm.tool_call_parsing import tool_call_id_from_mapping
 from cys_core.middleware._framework_casts import cast_tool_result
 from cys_core.middleware.sgr_session import SgrSessionState
 
@@ -28,7 +29,7 @@ class SgrOneToolMiddleware(AgentMiddleware):
             if self._session.action_tools_this_turn >= 1:
                 return ToolMessage(
                     content="Only one action tool per turn is allowed after reasoning_step.",
-                    tool_call_id=request.tool_call.get("id", ""),
+                    tool_call_id=tool_call_id_from_mapping(request.tool_call),
                     status="error",
                 )
             self._session.action_tools_this_turn += 1

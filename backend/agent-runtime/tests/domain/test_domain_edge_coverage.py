@@ -335,7 +335,7 @@ def test_classify_worker_failure_branches() -> None:
 
     assert classify_worker_failure(SandboxCreateError("sandbox create failed")) == WorkerJobFailureReason.SANDBOX_ERROR
     assert classify_worker_failure(None, error_string="worker_job_timeout") == WorkerJobFailureReason.TIMEOUT
-    assert classify_worker_failure(None, error_string="recursion limit hit") == WorkerJobFailureReason.TIMEOUT
+    assert classify_worker_failure(None, error_string="recursion limit hit") == WorkerJobFailureReason.LLM_ERROR
     assert classify_worker_failure(None, error_string="totally_new_error") == WorkerJobFailureReason.UNKNOWN
 
 

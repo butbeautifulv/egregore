@@ -323,7 +323,15 @@ def create_app(ingress: EventIngress | None = None) -> FastAPI:
                 yield f"data: {json.dumps(heartbeat)}\n\n"
                 await asyncio.sleep(sse_settings.api_sse_idle_sleep_s)
 
-        return StreamingResponse(event_generator(), media_type="text/event-stream")
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.get("/investigations", response_model=InvestigationsListOut)
     async def list_investigations(

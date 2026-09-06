@@ -295,6 +295,8 @@ Coverage gate: **100%** на `cys_core/domain` — отдельно в worker и
 | Действие | Команда |
 |----------|---------|
 | Тесты | `cd backend/{worker,api,tool-gateway} && ./scripts/pytest_batches.sh` (все три) |
+| Consultant recursion fix | `cd backend/agent-runtime && uv run pytest tests/runtime/test_consultant_graph.py tests/worker/test_consultant_tool_ladder.py tests/application/test_catalog_planner_strategy.py -q` |
+| Consultant two-phase (dev) | `CONSULTANT_TWO_PHASE_GRAPH=true` + restart dispatcher/worker after backend change |
 | Smoke | `cd backend/api && USE_MEMORY_FALLBACK=true STAGE=test uv run egregore info` |
 | Event flow | `cd backend/api && uv run egregore ingest -t siem.alert -p '{"alert":"test"}'` then `cd backend/worker && uv run egregore worker --once` |
 

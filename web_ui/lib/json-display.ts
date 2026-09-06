@@ -1,3 +1,5 @@
+import { FINDING_MARKERS } from "@/lib/finding-display"
+
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
@@ -18,7 +20,12 @@ export function isPlannerPlanPayload(value: unknown): value is Record<string, un
   return Array.isArray(value.personas) || isPlainObject(value.sub_goals)
 }
 
-import { FINDING_MARKERS } from "@/lib/finding-display"
+export function isIncompleteJsonBuffer(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  if (!(trimmed.startsWith("{") || trimmed.startsWith("["))) return false
+  return parseJsonMaybe(trimmed) === null
+}
 
 export function isFindingPayload(value: unknown): value is Record<string, unknown> {
   if (!isPlainObject(value)) return false

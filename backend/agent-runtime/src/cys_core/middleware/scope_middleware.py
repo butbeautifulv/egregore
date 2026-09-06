@@ -10,6 +10,7 @@ from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
 from cys_core.domain.security.scope import ScopePolicy
+from cys_core.llm.tool_call_parsing import tool_call_id_from_mapping
 from cys_core.middleware._framework_casts import cast_tool_result
 
 
@@ -54,7 +55,7 @@ class ScopeMiddleware(AgentMiddleware):
         if reason is not None:
             return ToolMessage(
                 content=reason,
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
         return None

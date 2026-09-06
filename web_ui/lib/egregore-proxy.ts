@@ -3,6 +3,12 @@ import { DEFAULT_API_UPSTREAM, WORKSPACE_HEADER } from "@/lib/api-upstream"
 const DEFAULT_UPSTREAM = DEFAULT_API_UPSTREAM
 const DEFAULT_PROXY_TIMEOUT_MS = 25_000
 
+export const SSE_RESPONSE_HEADERS: Record<string, string> = {
+  "Cache-Control": "no-cache, no-transform",
+  Connection: "keep-alive",
+  "X-Accel-Buffering": "no",
+}
+
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
   "keep-alive",
@@ -33,7 +39,7 @@ function proxyTimeoutMs(): number {
   return parsed
 }
 
-function isEventStreamRequest(request: Request): boolean {
+export function isEventStreamRequest(request: Request): boolean {
   const accept = request.headers.get("accept") ?? ""
   return accept.includes("text/event-stream")
 }
@@ -62,7 +68,7 @@ function forwardRequestHeaders(request: Request, accessToken?: string): Headers 
   return headers
 }
 
-function forwardResponseHeaders(upstream: Response): Headers {
+function forwardResponseHeaders(upstream: Response, streamRequest: boolean): Headers {
   const headers = new Headers()
   for (const [key, value] of upstream.headers.entries()) {
     if (HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
@@ -71,12 +77,28 @@ function forwardResponseHeaders(upstream: Response): Headers {
     headers.set(key, value)
   }
   const contentType = upstream.headers.get("content-type") ?? ""
-  if (contentType.includes("text/event-stream")) {
-    headers.set("Cache-Control", "no-cache")
-    headers.set("Connection", "keep-alive")
-    headers.set("X-Accel-Buffering", "no")
+  if (streamRequest || contentType.includes("text/event-stream")) {
+    for (const [key, value] of Object.entries(SSE_RESPONSE_HEADERS)) {
+      headers.set(key, value)
+    }
+    if (!headers.has("Content-Type")) {
+      headers.set("Content-Type", "text/event-stream")
+    }
   }
   return headers
+}
+
+/** Pipe upstream SSE body through a TransformStream so Bun/Next do not buffer the full response. */
+export function createSsePassthroughBody(upstreamBody: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+  void upstreamBody.pipeTo(writable).catch(() => {
+    try {
+      writable.close()
+    } catch {
+      // already closed
+    }
+  })
+  return readable
 }
 
 export async function proxyToEgregoreApi(request: Request, pathSegments: string[]): Promise<Response> {
@@ -106,9 +128,15 @@ export async function proxyToEgregoreApi(request: Request, pathSegments: string[
     throw exc
   }
 
-  return new Response(upstream.body, {
+  const responseHeaders = forwardResponseHeaders(upstream, streamRequest)
+  const body =
+    streamRequest && upstream.body
+      ? createSsePassthroughBody(upstream.body)
+      : upstream.body
+
+  return new Response(body, {
     status: upstream.status,
     statusText: upstream.statusText,
-    headers: forwardResponseHeaders(upstream),
+    headers: responseHeaders,
   })
 }

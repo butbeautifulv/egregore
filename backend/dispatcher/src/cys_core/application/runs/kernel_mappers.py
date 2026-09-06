@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 
+from cys_core.application.ports.stream_context import StreamContext
 from cys_core.domain.runs.checkpoint import checkpoint_key
 from cys_core.domain.runs.kernel_models import RunKernelMode, RunKernelRequest
 from cys_core.domain.runs.models import RunContext
@@ -57,6 +58,7 @@ def worker_job_to_kernel_request(
     profile_id: str,
     sandbox_tools: list | None = None,
     memory_entries_loaded: int = 0,
+    stream_context: StreamContext | None = None,
 ) -> RunKernelRequest:
     investigation_id = job.correlation_id or job.event_id
     budget = persona_budget(job.persona)
@@ -78,6 +80,7 @@ def worker_job_to_kernel_request(
         event_id=job.event_id,
         sandbox_id=job.sandbox_id or None,
         memory_entries_loaded=memory_entries_loaded,
+        stream_context=stream_context,
     )
 
 

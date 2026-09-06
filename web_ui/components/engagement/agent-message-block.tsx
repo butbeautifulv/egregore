@@ -1,17 +1,15 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { BotIcon } from "lucide-react"
 
-import { ChatBubble } from "@/components/engagement/chat-bubble"
-import { FindingContent } from "@/components/engagement/finding-content"
+import { StructuredAnswerContent } from "@/components/engagement/structured-answer-content"
 import { MessageActions } from "@/components/engagement/message-actions"
 import { ReasoningBlock } from "@/components/engagement/reasoning-block"
 import { ToolCallList } from "@/components/engagement/tool-call-list"
 import { HitlApprovalBlock } from "@/components/engagement/hitl-approval-block"
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker"
-import { findingEnvelope } from "@/lib/finding-display"
-import { resolveEntryCopyText } from "@/lib/chat-message-text"
+import { Bubble, BubbleContent } from "@/components/ui/bubble"
+import { resolveEntryCopyText, resolveEntryDisplayText } from "@/lib/chat-message-text"
 import { CHAT_COLUMN_CLASS } from "@/lib/chat-layout"
 import type { AgentChatEntry } from "@/lib/types"
 import { Badge } from "@/vendor/gui/ui/badge"
@@ -25,8 +23,24 @@ import { Spinner } from "@/vendor/gui/ui/spinner"
 function statusLabel(entry: AgentChatEntry): string {
   if (entry.hitl?.status === "pending") return "awaiting approval"
   if (entry.streaming) return "streaming"
+  if (entry.contentPending) return "planning"
   if (entry.jobError) return "failed"
   return "completed"
+}
+
+export function shouldShowStructuredFinding(
+  entry: AgentChatEntry,
+  finding?: Record<string, unknown>,
+): boolean {
+  const hasStreamedText = entry.turns.length > 0 || Boolean(entry.buffer)
+  return (
+    Boolean(finding) &&
+    !entry.streaming &&
+    !entry.contentPending &&
+    !hasStreamedText &&
+    !entry.jobError &&
+    !entry.isControlError
+  )
 }
 
 export function AgentMessageBlock({
@@ -46,10 +60,12 @@ export function AgentMessageBlock({
   const label = statusLabel(entry)
   const hasTools = entry.tools.length > 0
   const hasReasoning = Boolean(entry.reasoning)
-  const hasTurns = entry.turns.length > 0 || Boolean(entry.buffer)
-  const showStructuredFinding =
-    Boolean(finding) && !entry.streaming && !entry.jobError && !entry.isControlError
-  const { body, evidenceManifest } = finding ? findingEnvelope(finding) : { body: {}, evidenceManifest: undefined }
+  const displayText = resolveEntryDisplayText(entry)
+  const showStructuredFinding = shouldShowStructuredFinding(entry, finding)
+  const showPlanning =
+    entry.persona === "planner" &&
+    (entry.contentPending || entry.streaming) &&
+    !displayText.trim()
   const copyText = useMemo(() => resolveEntryCopyText(entry, finding), [entry, finding])
 
   useEffect(() => {
@@ -62,7 +78,7 @@ export function AgentMessageBlock({
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <Badge variant="secondary">{entry.persona}</Badge>
-          <Badge variant={entry.streaming ? "default" : "outline"} className="text-[10px]">
+          <Badge variant={entry.streaming || entry.contentPending ? "default" : "outline"} className="text-[10px]">
             {label}
           </Badge>
         </div>
@@ -85,50 +101,40 @@ export function AgentMessageBlock({
           </Collapsible>
         ) : null}
 
-        <div className="text-foreground flex flex-col gap-3 text-sm leading-7">
-          {showStructuredFinding ? (
-            <FindingContent data={body} evidenceManifest={evidenceManifest} />
-          ) : (
-            <>
-              {entry.turns.map((turn, index) => (
-                <ChatBubble key={`${entry.jobId}-turn-${index}`} text={turn} />
-              ))}
-
-              {entry.buffer ? (
-                <ChatBubble
-                  text={entry.buffer}
-                  streaming={entry.streaming}
-                  isError={entry.isControlError || Boolean(entry.jobError)}
-                />
-              ) : entry.streaming ? (
-                <Marker role="status">
-                  <MarkerIcon>
-                    <Spinner />
-                  </MarkerIcon>
-                  <MarkerContent className="shimmer">
-                    <span className="font-medium">{entry.persona}</span> is working…
-                  </MarkerContent>
-                </Marker>
-              ) : !hasTurns ? (
-                <Marker>
-                  <MarkerIcon>
-                    <BotIcon />
-                  </MarkerIcon>
-                  <MarkerContent>No output recorded for this agent.</MarkerContent>
-                </Marker>
-              ) : null}
-            </>
-          )}
-        </div>
+        <Bubble variant="muted" className="max-w-full">
+          <BubbleContent className="text-sm leading-7">
+            {showPlanning ? (
+              <Marker role="status">
+                <MarkerIcon>
+                  <Spinner />
+                </MarkerIcon>
+                <MarkerContent className="shimmer">Planning…</MarkerContent>
+              </Marker>
+            ) : (
+              <StructuredAnswerContent
+                text={displayText}
+                finding={showStructuredFinding ? finding : undefined}
+                streaming={entry.streaming || entry.contentPending}
+                persona={entry.persona}
+              />
+            )}
+          </BubbleContent>
+        </Bubble>
 
         {!entry.streaming && entry.isControlError ? (
           <p className="text-destructive text-xs">{entry.jobError || "Control error"}</p>
         ) : null}
-        {!entry.streaming && entry.jobError && !entry.buffer && !entry.isControlError ? (
+        {!entry.streaming && entry.jobError && !displayText && !entry.isControlError ? (
           <p className="text-destructive text-xs">{entry.jobError}</p>
         ) : null}
 
-        {!entry.streaming && copyText ? <MessageActions text={copyText} /> : null}
+        {(entry.jobError || entry.hitl?.status === "pending") ? (
+          <p className="text-muted-foreground text-[10px]">Job: {entry.jobId}</p>
+        ) : null}
+
+        {!entry.streaming && !entry.contentPending && copyText ? (
+          <MessageActions text={copyText} />
+        ) : null}
       </div>
     </div>
   )

@@ -12,7 +12,7 @@
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:watch": "tsc --noEmit -p tsconfig.json --watch",
-    "test": "bun test lib/"
+    "test": "bun test lib/ hooks/"
   },
   "dependencies": {
     "@shadcn/react": "^0.2.1",

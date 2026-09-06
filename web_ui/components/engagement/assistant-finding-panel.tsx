@@ -36,6 +36,7 @@ export function AssistantFindingPanel({ message }: { message: FollowUpMessage })
             text={message.text}
             finding={message.finding}
             streaming={showSpinner}
+            persona={persona}
           />
         </div>
         {message.status === "failed" ? (

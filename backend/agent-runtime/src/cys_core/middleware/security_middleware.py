@@ -14,6 +14,7 @@ from cys_core.application.ports.profile_policy import ProfilePolicyPort
 from cys_core.domain.policy.pure import classify_tool_risk_pure
 from cys_core.domain.security.risk import parse_threshold
 from cys_core.domain.workers.job_budget import JobBudgetExceeded, JobBudgetTracker
+from cys_core.llm.tool_call_parsing import tool_call_id_from_mapping
 from cys_core.middleware._framework_casts import cast_tool_result
 from cys_core.middleware.hitl_pause import (
     build_hitl_preview,
@@ -91,7 +92,7 @@ class SecurityMiddleware(AgentMiddleware):
         if self.stage == "dev":
             return ToolMessage(
                 content=f"Tool '{tool_name}' (risk={risk.value}) requires human approval.",
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
 
@@ -107,7 +108,7 @@ class SecurityMiddleware(AgentMiddleware):
         if not resume_decision_approved(decision):
             return ToolMessage(
                 content=f"Tool '{tool_name}' rejected by human reviewer.",
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
         return None
@@ -159,7 +160,7 @@ class SecurityMiddleware(AgentMiddleware):
         except JobBudgetExceeded as exc:
             return ToolMessage(
                 content=str(exc),
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
         try:
@@ -168,7 +169,7 @@ class SecurityMiddleware(AgentMiddleware):
             self.monitor.log_security_event(self.session_id, "rate_limit_exceeded", "WARNING", {"tool": tool_name})
             return ToolMessage(
                 content=str(exc),
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
 
@@ -184,7 +185,7 @@ class SecurityMiddleware(AgentMiddleware):
                 if not approval_token:
                     return ToolMessage(
                         content=f"Tool '{tool_name}' rejected by human reviewer.",
-                        tool_call_id=request.tool_call.get("id", ""),
+                        tool_call_id=tool_call_id_from_mapping(request.tool_call),
                         status="error",
                     )
                 with use_approval_token(approval_token):
@@ -194,7 +195,7 @@ class SecurityMiddleware(AgentMiddleware):
                     # fail closed rather than silently looping or auto-approving.
                     return ToolMessage(
                         content=f"Tool '{tool_name}' approval retry was refused by the gateway.",
-                        tool_call_id=request.tool_call.get("id", ""),
+                        tool_call_id=tool_call_id_from_mapping(request.tool_call),
                         status="error",
                     )
             if not _middleware_blocked_tool_result(result):
@@ -209,7 +210,7 @@ class SecurityMiddleware(AgentMiddleware):
         except JobBudgetExceeded as exc:
             return ToolMessage(
                 content=str(exc),
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
         except Exception as exc:
@@ -232,7 +233,7 @@ class SecurityMiddleware(AgentMiddleware):
         except JobBudgetExceeded as exc:
             return ToolMessage(
                 content=str(exc),
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
         try:
@@ -241,7 +242,7 @@ class SecurityMiddleware(AgentMiddleware):
             self.monitor.log_security_event(self.session_id, "rate_limit_exceeded", "WARNING", {"tool": tool_name})
             return ToolMessage(
                 content=str(exc),
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
 
@@ -259,7 +260,7 @@ class SecurityMiddleware(AgentMiddleware):
                 if not approval_token:
                     return ToolMessage(
                         content=f"Tool '{tool_name}' rejected by human reviewer.",
-                        tool_call_id=request.tool_call.get("id", ""),
+                        tool_call_id=tool_call_id_from_mapping(request.tool_call),
                         status="error",
                     )
                 with use_approval_token(approval_token):
@@ -271,7 +272,7 @@ class SecurityMiddleware(AgentMiddleware):
                     # fail closed rather than silently looping or auto-approving.
                     return ToolMessage(
                         content=f"Tool '{tool_name}' approval retry was refused by the gateway.",
-                        tool_call_id=request.tool_call.get("id", ""),
+                        tool_call_id=tool_call_id_from_mapping(request.tool_call),
                         status="error",
                     )
             if not _middleware_blocked_tool_result(result):
@@ -286,7 +287,7 @@ class SecurityMiddleware(AgentMiddleware):
         except JobBudgetExceeded as exc:
             return ToolMessage(
                 content=str(exc),
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
         except Exception as exc:

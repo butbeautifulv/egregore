@@ -269,7 +269,7 @@ curl -s localhost:8080/health | jq '.features.stream_agent_output'   # true
 
 Open a work order → header badge **Stream connected** → DevTools Network → SSE `/stream` shows `assistant_delta` during run. Finding text also arrives via ungated `assistant_snapshot` on job save.
 
-See [`docs/operator-console-contract.md`](operator-console-contract.md) §5 for event semantics. Consultant `AgentRunKernel` may not stream live deltas yet.
+See [`docs/operator-console-contract.md`](operator-console-contract.md) §5 for event semantics. Planner progress strip reads `detail.planner_plan` (refreshed on `assistant_snapshot` / `enqueued` SSE). Consultant kernel path streams via `assistant_delta` when agent-runtime flags are set.
 
 ## OpenTelemetry (optional)
 
@@ -284,6 +284,9 @@ HTTP spans export to Tempo on `localhost:4317`. Explore in Grafana → Tempo. LL
 
 | Symptom | Fix |
 |---------|-----|
+| Planner progress strip empty until F5 | Ensure SSE connected; `assistant_snapshot` / status `enqueued` triggers detail refresh; strip needs `planner_plan` from GET detail |
+| Planner shows «No output» then plan | Fixed via `contentPending` — badge stays `planning` until snapshot/hydrate; restart web-ui after pull |
+| Consultant answer appears all at once | Set `STREAM_AGENT_OUTPUT=true` + `STREAM_AGENT_TOKEN_STREAMING=true` in `backend/agent-runtime/.env`; optional `EGRESS_BATCH_SECONDS=0` for per-token. Consultant `ConsultantFinding` streams as JSON — UI shows «Composing answer…» until complete, then markdown prose |
 | `{"error": ...}` from agent | Set `LLM_MODEL` + `LLM_BASE_URL` for local model, or add cloud API key |
 | UI «Starting…» forever / API hangs minutes | `manual.investigation` planner used to block HTTP until LLM returned; now API returns **202** when `MANUAL_INVESTIGATION_ASYNC=true`. Check `GET /investigations/{id}` → `planner_status` |
 | Langfuse `Connection error` on planner traces | vLLM unreachable or slow; set `LLM_REQUEST_TIMEOUT=120` (default). ERROR ~400s = old litellm default; after fix, fallback in ~2 min |
@@ -293,6 +296,7 @@ HTTP spans export to Tempo on `localhost:4317`. Explore in Grafana → Tempo. LL
 | Port 3000 in use | Operator UI uses **3000**; Langfuse uses **3001** |
 | UI dev `ENOSPC` | `cd web_ui && bunx next dev --webpack` or `bun run build && bun run start` |
 | Agent answers only after page refresh | Enable `STREAM_AGENT_OUTPUT=true` on **agent-runtime** + **api**; `NEXT_PUBLIC_EGRESS_SSE=1` in web_ui; restart api + `dev-dispatcher-split.sh`. See §7 |
+| **Stream connected** but no live data | DevTools → `/api/egregore/v1/engagements/{id}/stream` must show incremental `data:` frames during a run. If frozen: restart `bun run dev` after proxy fix, or set `NEXT_PUBLIC_STREAM_API_BASE=http://127.0.0.1:8080`. Badge **Stream stale** → REST poll fallback every 12s |
 
 ### Langfuse trace diagnosis
 

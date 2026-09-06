@@ -1,16 +1,30 @@
 import { describe, expect, test } from "bun:test"
 
-import { formatFindingField, isDisplayableFindingKey } from "@/lib/finding-display"
+import { findingToMarkdownProse, isConsultantProsePersona } from "@/lib/finding-display"
 
-describe("formatFindingField", () => {
-  test("humanizes snake_case keys", () => {
-    expect(formatFindingField("recommended_actions")).toBe("Recommended Actions")
+describe("isConsultantProsePersona", () => {
+  test("matches consultant personas", () => {
+    expect(isConsultantProsePersona("consultant")).toBe(true)
+    expect(isConsultantProsePersona("soc")).toBe(false)
   })
 })
 
-describe("isDisplayableFindingKey", () => {
-  test("allows unknown pack-specific keys", () => {
-    expect(isDisplayableFindingKey("custom_pack_field")).toBe(true)
-    expect(isDisplayableFindingKey("job_id")).toBe(false)
+describe("findingToMarkdownProse", () => {
+  test("formats consultant finding as markdown prose", () => {
+    const prose = findingToMarkdownProse(
+      {
+        summary: "Primary risk is exposed admin port.",
+        recommendations: ["Close port 22", "Enable MFA"],
+      },
+      "consultant",
+    )
+    expect(prose).toContain("Primary risk")
+    expect(prose).toContain("- Close port 22")
+  })
+
+  test("returns empty for non-consultant persona", () => {
+    expect(
+      findingToMarkdownProse({ summary: "Alert" }, "soc"),
+    ).toBe("")
   })
 })

@@ -31,7 +31,7 @@ _PREFIX_REASONS: tuple[tuple[str, WorkerJobFailureReason], ...] = (
     ("empty_finding", WorkerJobFailureReason.SCHEMA_INVALID),
     ("model_refusal:", WorkerJobFailureReason.LLM_ERROR),
     ("worker_job_timeout", WorkerJobFailureReason.TIMEOUT),
-    ("recursion_limit_exhausted", WorkerJobFailureReason.TIMEOUT),
+    ("recursion_limit_exhausted", WorkerJobFailureReason.LLM_ERROR),
     ("dependency_not_ready:", WorkerJobFailureReason.CANCELLED),
     ("cancelled:", WorkerJobFailureReason.CANCELLED),
 )
@@ -65,7 +65,7 @@ def classify_worker_failure(
             return reason
 
     if "recursion limit" in err_lower:
-        return WorkerJobFailureReason.TIMEOUT
+        return WorkerJobFailureReason.LLM_ERROR
 
     if err and err != "unknown":
         logger.warning(

@@ -76,6 +76,8 @@ export type AgentChatEntry = {
   agentExpanded: boolean
   jobError: string
   isControlError: boolean
+  /** Planner finished job but plan text not yet received via SSE/hydrate. */
+  contentPending?: boolean
   /** Highest assistant_delta seq applied for this job (SSE replay idempotency). */
   lastAssistantSeq?: number
   hitl?: {

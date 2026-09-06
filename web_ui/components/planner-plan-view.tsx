@@ -3,7 +3,6 @@
 import { useMemo } from "react"
 
 import { MermaidDiagram } from "@/components/mermaid-diagram"
-import { StructuredFieldRow } from "@/components/structured-field-row"
 import { formatJsonLabel, isPlainObject } from "@/lib/json-display"
 import { buildPlannerMermaidChart } from "@/lib/planner-plan-mermaid"
 import { JsonPayloadView } from "@/components/json-payload-view"
@@ -88,7 +87,7 @@ export function PlannerPlanView({ data }: { data: Record<string, unknown> }) {
               const subGoal = subGoals[persona]
               const dependencies = dependsOn[persona] ?? []
               return (
-                <li key={persona} className="border p-3">
+                <li key={persona} className="bg-muted/30 space-y-2 rounded-md p-3">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
                     <Badge variant="secondary">{index + 1}. {persona}</Badge>
                     {dependencies.length > 0 ? (
@@ -119,7 +118,7 @@ export function PlannerPlanView({ data }: { data: Record<string, unknown> }) {
             {Object.entries(subGoals)
               .filter(([persona]) => !personas.includes(persona))
               .map(([persona, subGoal]) => (
-                <div key={persona} className="border p-3">
+                <div key={persona} className="bg-muted/30 space-y-2 rounded-md p-3">
                   <Badge variant="outline" className="mb-2">
                     {persona}
                   </Badge>
@@ -131,9 +130,10 @@ export function PlannerPlanView({ data }: { data: Record<string, unknown> }) {
       ) : null}
 
       {rationale ? (
-        <StructuredFieldRow title="Rationale">
+        <div className="space-y-1">
+          <p className="text-xs font-medium">Rationale</p>
           <p className="text-muted-foreground leading-relaxed whitespace-pre-wrap">{rationale}</p>
-        </StructuredFieldRow>
+        </div>
       ) : null}
 
       {Object.keys(extra).length > 0 ? (

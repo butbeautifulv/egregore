@@ -152,6 +152,10 @@ Web helper `mapEngagementToInvestigation()` — единственное мес�
 | Env | Package | Effect |
 |-----|---------|--------|
 | `NEXT_PUBLIC_EGRESS_SSE=1` | `web_ui` | Browser opens `GET /v1/engagements/{id}/stream` (via `/api/egregore` proxy) |
+| `NEXT_PUBLIC_STREAM_API_BASE` | `web_ui` | Optional: bypass proxy for SSE (direct API; CORS via `UI_CORS_ORIGINS`) |
+
+**Proxy streaming:** `/api/egregore` route handler must forward SSE incrementally (TransformStream passthrough + anti-buffer headers). Client tracks `lastChunkAt`; if stream is open but silent ≥15s, badge shows **Stream stale** and REST poll resumes.
+
 | `STREAM_AGENT_OUTPUT=true` | `agent-runtime` (job executor) | Publishes `assistant_delta`, `assistant_done`, planner/critic gated `assistant_snapshot` |
 | `STREAM_AGENT_TOKEN_STREAMING=true` | `agent-runtime` | Token-by-token `assistant_delta` (requires `STREAM_AGENT_OUTPUT` + LLM streaming) |
 | `STREAM_AGENT_OUTPUT=true` | `api` | `/health` → `features.stream_agent_output`; `stream_agent_tools` only when both output+tools true |
@@ -161,7 +165,9 @@ Web helper `mapEngagementToInvestigation()` — единственное мес�
 
 **Finding snapshot (ungated):** when a worker finding is persisted (`append_engagement_finding`), backend always emits `assistant_snapshot` with formatted finding text — independent of `STREAM_AGENT_OUTPUT`. Ensures chat shows the answer on job complete without page refresh.
 
-**Known limitation:** `consultant` on `AgentRunKernel` path does not attach `stream_context` yet — live `assistant_delta` may not appear during the run; finding snapshot + detail hydrate still apply.
+**Consultant kernel path:** `consultant` with `USE_RUN_KERNEL=true` forwards `stream_context` through `AgentRunKernel` — live `assistant_delta` requires `STREAM_AGENT_OUTPUT=true` (and `STREAM_AGENT_TOKEN_STREAMING=true` for per-token). Consultant uses structured `ConsultantFinding` JSON during generation; web-ui shows «Composing answer…» for incomplete JSON buffers and renders final answer as markdown prose (not field cards).
+
+**Planner pending:** `job_finished` may arrive before `assistant_snapshot`; UI keeps `contentPending` until plan text hydrates.
 
 **Формат:** стандартный SSE, каждый `data:` — JSON `EngagementStreamEvent`:
 

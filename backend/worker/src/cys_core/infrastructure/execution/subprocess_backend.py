@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 
 import structlog
@@ -59,6 +60,7 @@ class SubprocessExecutionBackend:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=os.environ.copy(),
         )
         try:
             stdout, stderr = await proc.communicate(envelope.model_dump_json().encode())

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from cys_core.application.ports.stream_context import StreamContext
 from cys_core.application.runs.kernel_budget import kernel_budget
 from cys_core.application.runs.kernel_mappers import new_trajectory
 from cys_core.application.runs.kernel_memory import record_memory_read
@@ -26,6 +27,7 @@ class KernelRuntime(Protocol):
         investigation_id: str | None = None,
         sandbox_id: str | None = None,
         profile_id: str | None = None,
+        stream_context: StreamContext | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -51,6 +53,7 @@ class AgentRunKernel:
                 investigation_id=request.investigation_id,
                 sandbox_id=request.sandbox_id,
                 profile_id=request.profile_id,
+                stream_context=request.stream_context,
             )
             budget = JobBudgetTracker.get(request.session_id)
             if budget is not None:

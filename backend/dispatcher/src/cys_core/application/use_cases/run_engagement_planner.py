@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from cys_core.application.engagement_streaming import publish_assistant_snapshot
@@ -101,12 +102,20 @@ class EngagementPlannerRunner:
             publish_assistant_snapshot(
                 egress=self._engagement_egress,
                 engagement_id=investigation_id,
-                job_id=job.job_id,
+                job_id=f"planner:{investigation_id}",
                 persona=job.persona,
                 tenant_id=job.tenant_id,
-                text=(
-                    f"Planned {len(plan.personas)} persona(s): "
-                    f"{', '.join(plan.personas) if plan.personas else '(none)'}."
+                text=json.dumps(
+                    {
+                        "personas": list(plan.personas),
+                        "sub_goals": dict(plan.sub_goals or {}),
+                        "rationale": plan.rationale or "",
+                        "depends_on": dict(plan.depends_on or {}),
+                        "execution_mode": plan.execution_mode.value if plan.execution_mode else None,
+                        "synthesis_persona": plan.synthesis_persona,
+                    },
+                    indent=2,
+                    ensure_ascii=False,
                 ),
             )
         return {

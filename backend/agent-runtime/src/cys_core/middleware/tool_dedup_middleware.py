@@ -13,6 +13,7 @@ from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 
 from cys_core.application.workers.tool_dedup_state import clear_tool_dedup, dedup_counts
+from cys_core.llm.tool_call_parsing import tool_call_id_from_mapping
 from cys_core.middleware._framework_casts import cast_tool_result
 
 logger = structlog.get_logger(__name__)
@@ -71,7 +72,7 @@ class ToolDedupMiddleware(AgentMiddleware):
                     "Duplicate tool call blocked; try a different approach or "
                     "emit the persona finding JSON with data_gaps if evidence is sparse."
                 ),
-                tool_call_id=request.tool_call.get("id", ""),
+                tool_call_id=tool_call_id_from_mapping(request.tool_call),
                 status="error",
             )
         bucket[call_key] = prior + 1

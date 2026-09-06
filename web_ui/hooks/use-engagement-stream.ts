@@ -9,18 +9,45 @@ import {
   streamRequestHeaders,
   type EngagementStreamEvent,
 } from "@/lib/api-client"
+import { consumeSseFrames, INITIAL_SSE_BACKOFF_MS, MAX_SSE_BACKOFF_MS, readSseBody } from "@/lib/sse"
 
-const INITIAL_BACKOFF_MS = 1000
-const MAX_BACKOFF_MS = 30000
+export const STREAM_STALE_MS = 15_000
 
 export type StreamStatus = "connecting" | "open" | "closed" | "error"
+export type EngagementStreamMode = "disabled" | "connecting" | "live" | "stale" | "reconnecting"
 
-function parseSseChunk(chunk: string, onData: (data: string) => void) {
-  for (const line of chunk.split("\n")) {
-    if (line.startsWith("data:")) {
-      onData(line.slice(5).trim())
-    }
+export function parseSseChunk(chunk: string, onData: (data: string) => void) {
+  const parsed = chunk.endsWith("\n\n") ? chunk : `${chunk}\n\n`
+  consumeSseFrames(parsed).frames.forEach((item) => onData(item.data))
+}
+
+export function isEngagementStreamAlive(
+  status: StreamStatus,
+  lastChunkAt: number,
+  staleMs = STREAM_STALE_MS,
+  now = Date.now(),
+): boolean {
+  return status === "open" && lastChunkAt > 0 && now - lastChunkAt < staleMs
+}
+
+export function resolveEngagementStreamMode({
+  enabled,
+  status,
+  reconnecting,
+  lastChunkAt,
+  now = Date.now(),
+}: {
+  enabled: boolean
+  status: StreamStatus
+  reconnecting: boolean
+  lastChunkAt: number
+  now?: number
+}): EngagementStreamMode {
+  if (!enabled || status === "closed") return "disabled"
+  if (status === "connecting" || status === "error") {
+    return reconnecting || status === "error" ? "reconnecting" : "connecting"
   }
+  return isEngagementStreamAlive(status, lastChunkAt, STREAM_STALE_MS, now) ? "live" : "stale"
 }
 
 export function useEngagementStream(
@@ -30,6 +57,9 @@ export function useEngagementStream(
   tenantId = "default",
 ) {
   const [status, setStatus] = useState<StreamStatus>("connecting")
+  const [lastChunkAt, setLastChunkAt] = useState(0)
+  const [lastEventAt, setLastEventAt] = useState(0)
+  const [reconnecting, setReconnecting] = useState(false)
   const onEventRef = useRef(onEvent)
 
   useEffect(() => {
@@ -38,7 +68,7 @@ export function useEngagementStream(
 
   useEffect(() => {
     let cancelled = false
-    let backoff = INITIAL_BACKOFF_MS
+    let backoff = INITIAL_SSE_BACKOFF_MS
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
     let abortController: AbortController | null = null
 
@@ -48,6 +78,8 @@ export function useEngagementStream(
       abortController = new AbortController()
       const connectTimeout = createApiConnectTimeout()
       setStatus("connecting")
+      setLastChunkAt(0)
+      setLastEventAt(0)
 
       try {
         const response = await fetch(engagementStreamUrl(engagementId, tenantId), {
@@ -65,35 +97,28 @@ export function useEngagementStream(
           throw new Error(`SSE HTTP ${response.status}`)
         }
 
-        backoff = INITIAL_BACKOFF_MS
+        backoff = INITIAL_SSE_BACKOFF_MS
+        setReconnecting(false)
         setStatus("open")
 
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ""
-
-        while (!cancelled) {
-          const { done, value } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true })
-          const parts = buffer.split("\n\n")
-          buffer = parts.pop() ?? ""
-          for (const part of parts) {
-            parseSseChunk(part, (data) => {
-              try {
-                const parsed = JSON.parse(data) as EngagementStreamEvent
-                onEventRef.current?.(parsed)
-              } catch {
-                // ignore malformed payloads
-              }
-            })
-          }
-        }
+        await readSseBody(response.body, {
+          onChunk: () => setLastChunkAt(Date.now()),
+          onFrame: ({ data }) => {
+            try {
+              const parsed = JSON.parse(data) as EngagementStreamEvent
+              setLastEventAt(Date.now())
+              onEventRef.current?.(parsed)
+            } catch {
+              // ignore malformed payloads
+            }
+          },
+        })
 
         if (!cancelled) {
           setStatus("error")
           reconnectTimer = setTimeout(() => {
-            backoff = Math.min(backoff * 2, MAX_BACKOFF_MS)
+            setReconnecting(true)
+            backoff = Math.min(backoff * 2, MAX_SSE_BACKOFF_MS)
             void connect()
           }, backoff)
         }
@@ -104,7 +129,8 @@ export function useEngagementStream(
         }
         setStatus("error")
         reconnectTimer = setTimeout(() => {
-          backoff = Math.min(backoff * 2, MAX_BACKOFF_MS)
+          setReconnecting(true)
+          backoff = Math.min(backoff * 2, MAX_SSE_BACKOFF_MS)
           void connect()
         }, backoff)
       }
@@ -113,6 +139,9 @@ export function useEngagementStream(
     void (async () => {
       if (!enabled || !engagementId) {
         setStatus("closed")
+        setLastChunkAt(0)
+        setLastEventAt(0)
+        setReconnecting(false)
         return
       }
       await connect()
@@ -121,10 +150,19 @@ export function useEngagementStream(
     return () => {
       cancelled = true
       setStatus("closed")
+      setLastChunkAt(0)
+      setLastEventAt(0)
       if (reconnectTimer) clearTimeout(reconnectTimer)
       abortController?.abort()
     }
   }, [engagementId, enabled, tenantId])
 
-  return { status, connected: status === "open" }
+  return {
+    status,
+    connected: status === "open",
+    lastChunkAt,
+    lastEventAt,
+    streamAlive: isEngagementStreamAlive(status, lastChunkAt),
+    streamMode: resolveEngagementStreamMode({ enabled, status, reconnecting, lastChunkAt }),
+  }
 }
